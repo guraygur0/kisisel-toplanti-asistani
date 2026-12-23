@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import subprocess
+import wave
 
 import numpy as np
 
@@ -53,11 +54,30 @@ def parcalar(klasor: str) -> dict[str, list[dict]]:
     return sonuc
 
 
+def ham_uzunluk(klasor: str, liste: list[dict]) -> int:
+    """Ham WAV parçalarının zaman çizgisindeki sonu (16 kHz örnek), sesi okumadan."""
+    son = 0.0
+    for p in liste:
+        yol = os.path.join(klasor, p["dosya"])
+        wavfix.onar(yol)
+        try:
+            with wave.open(yol, "rb") as w:
+                son = max(son, float(p["bas"]) + w.getnframes() / w.getframerate())
+        except (wave.Error, EOFError):
+            continue
+    return int(son * SR)
+
+
 def zaman_cizgisi(klasor: str, kanal: str, liste: list[dict]) -> np.ndarray | None:
     """Kanalın bütün parçalarını yerlerine koyar. Arşiv FLAC'ı varsa onu kullanır."""
     arsiv = os.path.join(klasor, f"{kanal}-16k.flac")
+    ham = [p for p in liste if p["dosya"].lower().endswith(".wav")]
     if os.path.exists(arsiv) and os.path.getsize(arsiv) > 1000:
-        return oku_16k(arsiv)
+        x = oku_16k(arsiv)
+        # Ham parçalar hâlâ duruyorsa arşiv onlardan kısa olamaz; kısaysa yarım kalmıştır (eski sürüm).
+        if not ham or len(x) >= ham_uzunluk(klasor, ham) - SR // 2:
+            return x
+        os.remove(arsiv)
     if not liste:
         return None
     dizi = []
@@ -75,11 +95,14 @@ def arsivle(klasor: str, kanal: str, ses: np.ndarray, liste: list[dict], ham_sil
     """16 kHz mono FLAC yazar; doğrulanınca (ve istenirse) ham WAV parçalarını siler."""
     hedef = os.path.join(klasor, f"{kanal}-16k.flac")
     if not os.path.exists(hedef):
+        # Geçici ada yaz, bitince taşı: yarıda kesilen arşiv tamamlanmış sanılıp ham ses silinmesin.
+        gecici = os.path.join(klasor, f"{kanal}-16k.yarim.flac")
         p = subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "1",
-                            "-i", "-", "-c:a", "flac", hedef], input=ses.tobytes(),
+                            "-i", "-", "-c:a", "flac", gecici], input=ses.tobytes(),
                            capture_output=True, creationflags=_PENCERESIZ)
         if p.returncode != 0:
             raise RuntimeError("FLAC yazılamadı: " + p.stderr.decode("utf-8", "replace")[-400:])
+        os.replace(gecici, hedef)
     if ham_sil and os.path.getsize(hedef) > 1000:
         geri = oku_16k(hedef)
         if abs(len(geri) - len(ses)) <= SR // 10:  # FLAC tam: ham parçalar gidebilir
@@ -108,9 +131,13 @@ def karisim(klasor: str) -> str | None:
         komut += ["-i", g]
     if len(girdiler) == 2:
         komut += ["-filter_complex", "amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95"]
-    komut += ["-c:a", "aac", "-b:a", "48k", hedef]
+    gecici = os.path.join(klasor, "kayit.yarim.m4a")
+    komut += ["-c:a", "aac", "-b:a", "48k", "-movflags", "+faststart", gecici]
     p = subprocess.run(komut, capture_output=True, creationflags=_PENCERESIZ)
-    return hedef if p.returncode == 0 else None
+    if p.returncode != 0:
+        return None
+    os.replace(gecici, hedef)
+    return hedef
 
 
 def sessiz_mi(ses: np.ndarray | None) -> bool:

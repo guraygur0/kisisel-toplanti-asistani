@@ -35,7 +35,7 @@ class Ayar:
     kume_birlestir: float = 0.75  # aynı kişiye bölünmüş kümeleri birleştirme eşiği (1 = kapalı)
     obsidian_klasor: str = ""  # doluysa not buraya da kopyalanır
     not_motoru: str = "claude-cli"  # "claude-cli" | "api" | "yok"
-    claude_model: str = "claude-opus-5-5"
+    claude_model: str = "claude-opus-5-6"
     claude_yolu: str = ""  # boşsa otomatik bulunur
     toplanti_uygulamalari: list = field(default_factory=lambda: [
         "zoom.exe", "ms-teams.exe", "msteams", "teams.exe", "discord.exe", "slack.exe",
@@ -100,7 +100,7 @@ ORNEK = """# Tutanak ayarları — bütün anahtarlar isteğe bağlı.
 # ekran_araligi = 4.0
 # obsidian_klasor = "C:/Kasa/Toplantılar"
 # not_motoru = "claude-cli"            # "claude-cli" | "api" | "yok"
-# claude_model = "claude-opus-5-5"
+# claude_model = "claude-opus-5-6"
 # claude_yolu = ""                     # Claude Code CLI yolu; boşsa PATH ve bilinen yerler denenir
 """
 

@@ -95,6 +95,7 @@ def hepsini_yaz(klasor: str, ifadeler: list[Ifade], kareler, isaretler, bilgi: d
         "ad": baslik,
         "baslangic": bilgi["baslangic"],
         "konusmacilar": ist,
+        "notlar": notlar or [],
         "olaylar": olaylar,
         "kelimeler": {f"{i.kanal}:{i.bas:.2f}": [[k.bas, k.son, k.metin, k.olasilik] for k in i.kelimeler]
                       for i in ifadeler},

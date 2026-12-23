@@ -78,11 +78,11 @@ dil, adın, **sözlük** (özel adlar/terimler), Obsidian klasörü, not motoru.
 **Elle:**
 
 ```powershell
-tutanak baslat --ad "sprint planlama" --kisiler "Cengiz,Mert"
+tutanak baslat "sprint planlama" --kisiler "Cengiz,Mert"
 tutanak durum                     # süre, ses seviyeleri, uyarılar
 tutanak isaret karar burada       # o ana ⭐
 tutanak duraklat ; tutanak devam
-tutanak durdur --not              # dök + not yaz
+tutanak durdur                    # bitir + dök + not yaz (--isle: notsuz, --yalniz: yalnız bitir)
 tutanak goster                    # oynatıcı
 tutanak adlandir K0=Cengiz K1=Mert --ogret
 tutanak ara veritabanı --kim Mert
@@ -113,7 +113,7 @@ kaydedici ─┬─ loopback  → parça WAV'lar ─┐
 ## Ölçülen kalite
 
 [`degerlendirme/`](degerlendirme/) bilinen konuşmacılı sentetik toplantılar üretip hattı kelime düzeyinde
-puanlar. RTX 3070 Laptop, 20 mantıksal çekirdek, sürüm 1.1:
+puanlar. RTX 3070 Laptop, 20 mantıksal çekirdek (doğruluk 1.2'de de aynı; süreler 1.1):
 
 | Senaryo | Ses | İşleme | Konuşmacı doğruluğu | WER* | Küme | Yankı / uydurma |
 |---|---|---|---|---|---|---|
@@ -125,6 +125,10 @@ puanlar. RTX 3070 Laptop, 20 mantıksal çekirdek, sürüm 1.1:
 
 \* WER'in çoğu TTS telaffuzundan ("hackathon" → "hacı katon", eSpeak'in robotik sesi). Gerçek toplantıda
 mikrofon, oda ve üst üste konuşma sonucu değiştirir. 1 saatlik kayıt ≈ 12–15 dk işleme (darboğaz CPU'daki ayrım).
+
+Gerçek insan sesiyle ilk ölçüm (1.2): tek kişilik 5 dakikalık anlatımda 1 küme bulundu (bölünme yok); aynı ses
+3 sentetik kişiyle dönüşümlü 3,5 dakikada konuşmacı doğruluğu **%99,6** (4/4 küme). Çok kişili gerçek bir
+toplantı henüz ölçülmedi.
 
 1.0 → 1.1'de ölçümle bulunup düzeltilenler:
 
@@ -190,8 +194,8 @@ Commands and output are in Turkish and transcription defaults to Turkish; set `d
 ```powershell
 pip install -e .
 tutanak modeller        # download models
-tutanak baslat --ad "sprint planning" --kisiler "Alice,Bob"   # start
-tutanak durdur --not    # stop, transcribe, write notes
+tutanak baslat "sprint planning" --kisiler "Alice,Bob"   # start
+tutanak durdur          # stop, transcribe, write notes
 tutanak goster          # open the player
 tutanak ara budget      # search all meetings
 ```

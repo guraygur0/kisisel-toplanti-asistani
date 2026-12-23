@@ -1,8 +1,8 @@
 """tutanak — komut satırı.
 
-  tutanak baslat --ad "sprint-planlama" --kisiler "Cengiz,Mert"
+  tutanak baslat "sprint planlama" --kisiler "Cengiz,Mert"
   tutanak durum | duraklat | devam | isaret "karar burada"
-  tutanak durdur --isle --not
+  tutanak durdur                          bitir + döküm + not (--isle: yalnız döküm, --yalniz: yalnız bitir)
   tutanak isle [kayıt] [--kisi N]        döküm: dokum.md/json/srt/vtt + izle.html
   tutanak not [kayıt]                     toplantı notu (Claude) → not.md (+ Obsidian)
   tutanak adlandir K0=Cengiz K1=Mert --ogret   etiketleri düzelt, sesleri öğren
@@ -26,15 +26,18 @@ def _liste(s: str | None) -> list[str]:
 
 def k_baslat(a, ayar):
     from . import kontrol
-    kontrol.baslat(ayar, a.ad, _liste(a.kisiler), a.kisi)
+    kontrol.baslat(ayar, a.ad or " ".join(a.konu) or "toplanti", _liste(a.kisiler), a.kisi)
 
 
 def k_durdur(a, ayar):
     from . import kontrol
     k = kontrol.durdur(ayar)
-    if a.isle or a.not_:
-        k_isle(argparse.Namespace(klasor=k, kisi=None, model=None, cpu=False, ham_sakla=False,
-                                  not_=a.not_, ac=False), ayar)
+    if a.yalniz:
+        print(f"Dökmek için: tutanak isle \"{os.path.basename(k)}\" --not")
+        return
+    print("Döküm çıkarılıyor; bu pencereyi kapatma (kapanırsa: tutanak isle --not).", flush=True)
+    k_isle(argparse.Namespace(klasor=k, kisi=None, model=None, cpu=False, ham_sakla=False,
+                              not_=a.not_ or not a.isle, ac=False), ayar)
 
 
 def k_isle(a, ayar):
@@ -47,7 +50,12 @@ def k_isle(a, ayar):
     print("oynatıcı:", html)
     if a.not_ and ayar.not_motoru != "yok":
         from . import notyaz
-        notyaz.yaz(k, ayar)
+        try:
+            notyaz.yaz(k, ayar)
+        except Exception as e:  # döküm hazır; not sonradan yazılabilir
+            print(f"\n⚠ Döküm hazır ama not yazılamadı: {e}\n"
+                  f"  Yeniden dene: tutanak not \"{os.path.basename(k)}\"")
+            sys.exit(1)
     if a.ac:
         os.startfile(html)  # noqa: S606 — kullanıcının kendi dosyası
 
@@ -81,7 +89,7 @@ def k_adlandir(a, ayar):
     etiketleri_uygula(ifadeler, eslesme)
     bilgi = oku_json(os.path.join(k, "kayit.json"))
     bilgi.setdefault("ad", veri.get("ad"))
-    hepsini_yaz(k, ifadeler, kareler(k), isaretler(k), bilgi)
+    hepsini_yaz(k, ifadeler, kareler(k), isaretler(k), bilgi, veri.get("notlar"))
     goster.olustur(k)
     print("etiketler güncellendi:", ", ".join(f"{x} → {y}" for x, y in eslesme.items()))
     if a.ogret:
@@ -101,6 +109,8 @@ def k_adlandir(a, ayar):
         Dizin(ayar.kayitlar).guncelle(k)
     except Exception:
         pass
+    if os.path.exists(os.path.join(k, "not.md")):
+        print(f"Not eski adlarla yazılmıştı; yenilemek için: tutanak not \"{os.path.basename(k)}\"")
 
 
 def k_kisiler(a, ayar):
@@ -221,21 +231,29 @@ def main(argv: list[str] | None = None) -> None:
             akim.reconfigure(encoding="utf-8")
         except Exception:
             pass
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv:
+        from . import kontrol
+        kontrol.durum(yukle())
+        print("\nBaşlat: tutanak baslat \"konu\"   Bitir + döküm + not: tutanak durdur   Bütün komutlar: tutanak -h")
+        return
     ap = argparse.ArgumentParser(prog="tutanak", description="Yerel toplantı kaydı, konuşmacı ayrımlı döküm ve not.")
     ap.add_argument("--surum", action="version", version=f"tutanak {__version__}")
     alt = ap.add_subparsers(dest="komut", required=True, metavar="komut")
 
     p = alt.add_parser("baslat", help="kaydı arka planda başlat")
-    p.add_argument("--ad", default="toplanti")
+    p.add_argument("konu", nargs="*", help="toplantının konusu")
+    p.add_argument("--ad", help="konu (eski biçim)")
     p.add_argument("--kisiler", help="katılımcı adları, virgülle (Whisper'a ipucu, nota bağlam)")
     p.add_argument("--kisi", type=int, help="karşı taraftaki konuşmacı sayısı (biliniyorsa)")
     p.set_defaults(f=k_baslat)
 
     alt.add_parser("durum", help="süren kayıt: süre, ses seviyeleri, uyarılar").set_defaults(
         f=lambda a, y: __import__("tutanak.kontrol", fromlist=["x"]).durum(y))
-    p = alt.add_parser("durdur", help="kaydı bitir")
-    p.add_argument("--isle", action="store_true", help="ardından dök")
-    p.add_argument("--not", dest="not_", action="store_true", help="ardından dök ve not yaz")
+    p = alt.add_parser("durdur", help="kaydı bitir, dök ve not yaz")
+    p.add_argument("--yalniz", action="store_true", help="yalnız kaydı bitir")
+    p.add_argument("--isle", action="store_true", help="dök ama not yazma")
+    p.add_argument("--not", dest="not_", action="store_true", help="dök ve not yaz (varsayılan)")
     p.set_defaults(f=k_durdur)
     alt.add_parser("duraklat", help="kaydı duraklat").set_defaults(
         f=lambda a, y: __import__("tutanak.kontrol", fromlist=["x"]).duraklat(y, False))

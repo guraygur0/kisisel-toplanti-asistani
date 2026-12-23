@@ -7,7 +7,7 @@ import time
 
 from . import ses as S
 from .ayar import Ayar, log, oku_json, yaz_json
-from .birlestir import (etiketleri_uygula, ifadelere_bol, kelimelere_konusmaci, konusma_istatistigi,
+from .birlestir import (Parca, etiketleri_uygula, ifadelere_bol, kelimelere_konusmaci, konusma_istatistigi,
                         enerji_yankisi, etkinlik, kelime_seviyeleri, sinirlari_duzelt, temizle_ifadeler, yanki_kelimelerini_at, yankiyi_ayikla)
 from .cikti import hepsini_yaz, kisa_sure
 from .kontrol import canli
@@ -117,7 +117,13 @@ def isle(klasor: str, ayar: Ayar, kisi: int | None = None, model_adi: str | None
         t = time.time()
         diger_kel = motor.dok(whisper(), x, dil, istem)
         _log(f"sistem sesi döküldü: {len(diger_kel)} kelime · {time.time() - t:.0f} sn")
-        parcalar = ayrim_isi.result()
+        try:
+            parcalar = ayrim_isi.result()
+        except Exception as e:  # döküm boşa gitmesin: konuşmacısız sürdür
+            _log(f"⚠ konuşmacı ayrımı başarısız, herkes tek kişi (K0) yazılacak: {e}")
+            notlar.append("Konuşmacı ayrımı çalışmadı; karşı taraf tek kişi (K0) görünüyor. "
+                          "`tutanak doktor` ile denetle, sonra `tutanak isle`.")
+            parcalar = [Parca(0.0, len(x) / S.SR, 0)]
         havuz.shutdown()
         diger_kel, _ = motor.bosluklari_doldur(whisper(), x, [(p.bas, p.son) for p in parcalar], diger_kel,
                                                dil, istem)

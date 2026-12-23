@@ -47,7 +47,8 @@ class Kayit:
         self.dur = threading.Event()
         self.kare_sayisi = 0
         self.izler: dict[str, Iz] = {}
-        self.pa_ornekleri = []
+        self.siralar = {k: 0 for k in KANALLAR}  # kullanılmış parça numarası bir daha verilmez
+        self.son_hata: dict[str, str] = {}
 
     # ---- yardımcılar ----
     def yaz(self, m: str) -> None:
@@ -74,24 +75,29 @@ class Kayit:
     def ses_ac(self, kanal: str) -> None:
         import pyaudiowpatch as pa
         ornek = pa.PyAudio()
-        self.pa_ornekleri.append(ornek)
+        iz = None
         try:
             cihaz = self._cihaz_bul(pa, ornek, kanal)
+            sira = self.siralar[kanal]
+            self.siralar[kanal] += 1
+            iz = Iz(self, kanal, cihaz, sira, ornek)
+            iz.ac()
         except Exception as e:
-            self.yaz(f"{kanal}: cihaz bulunamadı: {e}")
+            # Eski iz (varsa) sürüyor; cihaz izleyici 3 sn'de bir yeniden dener. Aynı hata bir kez yazılır.
+            if self.son_hata.get(kanal) != str(e):
+                self.son_hata[kanal] = str(e)
+                self.yaz(f"{kanal}: açılamadı: {e}")
+            if iz:
+                iz.vazgec()
+            else:
+                ornek.terminate()
             return
+        self.son_hata.pop(kanal, None)
+        # Önce yenisi açılır, sonra eskisi kapanır: parça geçişinde ses kaybı olmaz.
         eski = self.izler.get(kanal)
-        sira = eski.sira + 1 if eski else 0
-        if eski:
-            eski.kapat()
-        iz = Iz(self, kanal, cihaz, sira)
-        try:
-            iz.ac(ornek)
-        except Exception as e:
-            self.yaz(f"{kanal}: açılamadı ({cihaz.get('name')}): {e}")
-            iz.kapat()
-            return
         self.izler[kanal] = iz
+        if eski:
+            eski.kapat(iz.bas)
         self.yaz(f"{kanal}: {cihaz['name']} · {iz.oran} Hz · {iz.kanal_sayisi} kanal · parça {sira:03d}")
 
     def cihaz_izleyici(self) -> None:
@@ -107,13 +113,17 @@ class Kayit:
                         except Exception:
                             continue
                         iz = self.izler.get(kanal)
-                        if iz is None or iz.cihaz["name"] != ad:
-                            self.yaz(f"{kanal}: varsayılan cihaz değişti → {ad}")
+                        if iz is None:
+                            self.ses_ac(kanal)
+                        elif iz.cihaz["name"] != ad:
+                            if kanal not in self.son_hata:
+                                self.yaz(f"{kanal}: varsayılan cihaz değişti → {ad}")
                             self.ses_ac(kanal)
                         elif iz.sure() >= self.ayar.parca_dakika * 60:
                             self.ses_ac(kanal)
                         elif iz.olu():
-                            self.yaz(f"{kanal}: akış durdu, yeniden açılıyor")
+                            if kanal not in self.son_hata:
+                                self.yaz(f"{kanal}: akış durdu, yeniden açılıyor")
                             self.ses_ac(kanal)
                 finally:
                     ornek.terminate()
@@ -146,7 +156,7 @@ class Kayit:
     # ---- durum ----
     def durum_yaz(self) -> None:
         d = {"t": round(self.sn(), 1), "kare": self.kare_sayisi, "duraklatildi": self.duraklatildi(),
-             "kanallar": {k: iz.durum() for k, iz in self.izler.items()}}
+             "kanallar": {k: iz.durum() for k, iz in list(self.izler.items())}}
         gecici = os.path.join(self.klasor, "durum.json.tmp")
         with open(gecici, "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False)
@@ -161,6 +171,7 @@ class Kayit:
         for kanal in KANALLAR:
             self.ses_ac(kanal)
         yaz_json(bilgi_yolu, bilgi, ensure_ascii=False)
+        uyku_engelle(True)
         threading.Thread(target=self.ekran_dongusu, daemon=True).start()
         threading.Thread(target=self.cihaz_izleyici, daemon=True).start()
         self.yaz("kayıt başladı")
@@ -189,11 +200,7 @@ class Kayit:
         self.dur.set()
         for iz in list(self.izler.values()):
             iz.kapat()
-        for o in self.pa_ornekleri:
-            try:
-                o.terminate()
-            except Exception:
-                pass
+        uyku_engelle(False)
         for f in ("DUR", "DURAKLAT"):
             try:
                 os.remove(os.path.join(self.klasor, f))
@@ -204,17 +211,26 @@ class Kayit:
         open(os.path.join(self.klasor, "BITTI"), "w").close()
 
 
+def uyku_engelle(ac: bool) -> None:
+    """Kayıt sürerken bilgisayar kendiliğinden uyumasın (ekran kapanabilir). Çağıran iş parçacığına bağlıdır."""
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if ac else 0))
+
+
 class Iz:
     """Bir giriş akışını parça WAV'a yazar; kesintileri duvar saatine göre sessizlikle doldurur."""
 
-    def __init__(self, kayit: Kayit, kanal: str, cihaz: dict, sira: int):
+    def __init__(self, kayit: Kayit, kanal: str, cihaz: dict, sira: int, ornek=None):
         self.k = kayit
+        self.ornek = ornek
         self.kanal = kanal
         self.cihaz = cihaz
         self.sira = sira
         self.oran = int(cihaz["defaultSampleRate"])
         self.kanal_sayisi = max(1, min(2, int(cihaz["maxInputChannels"])))
-        self.bas = kayit.sn()  # parçanın zaman çizgisindeki başlangıcı
+        self.bas = kayit.sn()  # zaman çizgisindeki başlangıç; akış gerçekten başlayınca kesinleşir
+        self.basladi = False
         self.yazilan = 0
         self.kilit = threading.Lock()
         self.dosya = f"ses/{kanal}-{sira:03d}.wav"
@@ -227,23 +243,30 @@ class Iz:
         self.son_veri = time.time()
         self.seviye = -90.0
         self.son_ses = None  # konuşma eşiğini geçen son an (sn)
-        kayit.jsonl("parcalar.jsonl", {"kanal": kanal, "dosya": self.dosya, "bas": round(self.bas, 3),
-                                       "oran": self.oran, "kanal_sayisi": self.kanal_sayisi,
-                                       "cihaz": cihaz.get("name", "")})
 
     def sure(self) -> float:
         return self.k.sn() - self.bas
 
     def olu(self) -> bool:
+        if self.kapali or self.s is None:
+            return True
+        try:
+            if not self.s.is_active():  # sürücü akışı kesti (cihaz çıktı, geri çağırma hatası)
+                return True
+        except Exception:
+            return True
         # Loopback sessizlikte veri göndermez; bu yüzden yalnız mikrofonun susması arıza sayılır.
         return self.kanal == "ben" and time.time() - self.son_veri > 10
 
-    def _doldur(self, gelecek: int = 0) -> None:
-        beklenen = int((self.k.sn() - self.bas) * self.oran) - gelecek
+    def _doldur(self, gelecek: int = 0, son: float | None = None) -> None:
+        beklenen = int(((self.k.sn() if son is None else son) - self.bas) * self.oran) - gelecek
         eksik = beklenen - self.yazilan
         if eksik > self.oran // 5:  # 200 ms'den büyük boşluk
-            self.w.writeframes(b"\x00" * (eksik * self.kanal_sayisi * 2))
             self.yazilan += eksik
+            while eksik > 0:  # saniye saniye: uzun boşluk (uyku, duraklatma) belleği şişirmesin
+                n = min(eksik, self.oran)
+                self.w.writeframes(b"\x00" * (n * self.kanal_sayisi * 2))
+                eksik -= n
 
     def cb(self, veri, n, zaman, durum):
         import pyaudiowpatch as pa
@@ -253,6 +276,8 @@ class Iz:
         with self.kilit:
             if self.kapali:
                 return (None, pa.paComplete)
+            if not self.basladi:
+                self.basladi, self.bas = True, max(0.0, self.k.sn() - n / self.oran)
             self._doldur(n)
             self.w.writeframes(veri)
             self.yazilan += n
@@ -263,26 +288,57 @@ class Iz:
             self.son_ses = self.k.sn()
         return (None, pa.paContinue)
 
-    def ac(self, ornek) -> None:
+    def ac(self) -> None:
         import pyaudiowpatch as pa
-        self.s = ornek.open(format=pa.paInt16, channels=self.kanal_sayisi, rate=self.oran, input=True,
+        self.s = self.ornek.open(format=pa.paInt16, channels=self.kanal_sayisi, rate=self.oran, input=True,
                             input_device_index=self.cihaz["index"], frames_per_buffer=2048,
                             stream_callback=self.cb)
         self.s.start_stream()
+        # Akışı açmak ~1 sn sürebilir. O süre bu parçaya sayılırsa sessizlikle dolar ve parça geçişinde
+        # eski akışın o sırada kaydettiği gerçek sesi ezer; başlangıç bu yüzden burada kesinleşir.
+        with self.kilit:
+            if not self.basladi:
+                self.basladi, self.bas = True, self.k.sn()
+        # Yalnız gerçekten açılan parça listeye girer.
+        self.k.jsonl("parcalar.jsonl", {"kanal": self.kanal, "dosya": self.dosya, "bas": round(self.bas, 3),
+                                        "oran": self.oran, "kanal_sayisi": self.kanal_sayisi,
+                                        "cihaz": self.cihaz.get("name", "")})
 
-    def kapat(self) -> None:
-        if self.kapali:
-            return
-        if self.s is not None:
+    def _akisi_kapat(self) -> None:
+        for is_ in ((self.s.stop_stream, self.s.close) if self.s is not None else ()):
             try:
-                self.s.stop_stream(); self.s.close()
+                is_()
             except Exception:
                 pass
+        if self.ornek is not None:
+            try:
+                self.ornek.terminate()
+            except Exception:
+                pass
+
+    def vazgec(self) -> None:
+        """Açılamayan parçanın boş dosyasını bırakma."""
+        self._akisi_kapat()
         with self.kilit:
-            if not self.k.duraklatildi():
-                self._doldur()
-            self.w.close()
             self.kapali = True
+            self.w.close()
+        try:
+            os.remove(os.path.join(self.k.klasor, self.dosya))
+        except OSError:
+            pass
+
+    def kapat(self, son: float | None = None) -> None:
+        """`son`: yerine geçen parçanın başlangıcı; sessizlik dolgusu o ana kadar yapılır."""
+        if self.kapali:
+            return
+        self._akisi_kapat()
+        with self.kilit:
+            self.kapali = True
+            try:
+                if not self.k.duraklatildi():
+                    self._doldur(son=son)
+            finally:
+                self.w.close()
 
     def durum(self) -> dict:
         return {"cihaz": self.cihaz.get("name", ""), "seviye_db": round(self.seviye, 1),

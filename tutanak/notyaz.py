@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import datetime as dt
+import json
 import os
 import re
 import shutil
@@ -47,7 +48,8 @@ Anlamı belirsiz yerlere "(dökümde belirsiz)" yaz. Türkçe yaz, kısa ve net.
 
 def _baglam(klasor: str, ayar: Ayar) -> tuple[str, dict]:
     bilgi = oku_json(os.path.join(klasor, "kayit.json"))
-    dokum = open(os.path.join(klasor, "dokum.md"), encoding="utf-8").read()
+    with open(os.path.join(klasor, "dokum.md"), encoding="utf-8") as f:
+        dokum = f.read()
     tarih = dt.datetime.fromtimestamp(bilgi["baslangic"]).strftime("%Y-%m-%d")
     ek = []
     if bilgi.get("katilimcilar"):
@@ -121,8 +123,10 @@ def claude_cli(istem: str, klasor: str, model: str, ayar: Ayar | None = None) ->
                            "ya da not_motoru = \"api\" kullan.")
     ek = ("\n\nKare dosyaları bu klasörde: " + klasor.replace("\\", "/") +
           "/kareler/ — gerekenleri Read aracıyla aç (hepsini değil; slayt/ekran paylaşımı geçen yerler).")
-    p = subprocess.run([exe, "-p", "--model", model, "--allowedTools", "Read", "--add-dir", klasor,
-                        "--output-format", "text"], input=istem + ek, capture_output=True, text=True,
+    # Kullanıcının kendi kancaları/CLAUDE.md'si nota karışmasın; tek araç Read; döküm oturum kaydına yazılmasın.
+    p = subprocess.run([exe, "-p", "--model", model, "--effort", "medium", "--tools", "Read",
+                        "--allowedTools", "Read", "--add-dir", klasor, "--setting-sources", "",
+                        "--no-session-persistence", "--output-format", "text"], input=istem + ek, capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=1800, cwd=klasor,
                        creationflags=0x08000000 if os.name == "nt" else 0)
     if p.returncode != 0 or not p.stdout.strip():
@@ -176,6 +180,11 @@ def guvenli_ad(ad: str) -> str:
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", ad).strip(" .")[:120]
 
 
+def tirnak(t: str) -> str:
+    """YAML çift tırnaklı dize (JSON dizesi geçerli YAML'dır): adda tırnak olsa da frontmatter bozulmaz."""
+    return json.dumps(t, ensure_ascii=False)
+
+
 def yaz(klasor: str, ayar: Ayar, motor: str | None = None, model: str | None = None,
         obsidian: bool = True) -> dict:
     if not os.path.exists(os.path.join(klasor, "dokum.md")):
@@ -194,11 +203,11 @@ def yaz(klasor: str, ayar: Ayar, motor: str | None = None, model: str | None = N
     bas = dt.datetime.fromtimestamp(bilgi["baslangic"])
     ad = bilgi.get("ad") or os.path.basename(klasor)
     gorevler = gorevleri_cikar(govde)
-    on = ["---", f"title: \"Toplantı {bas:%d.%m.%Y} - {ad}\"", f"created: {bas:%Y-%m-%d}",
+    on = ["---", "title: " + tirnak(f"Toplantı {bas:%d.%m.%Y} - {ad}"), f"created: {bas:%Y-%m-%d}",
           f"modified: {dt.date.today():%Y-%m-%d}", "type: toplanti", "status: 🟢",
-          "tags: [toplanti, tutanak]", f"kayit: \"{klasor.replace(chr(92), '/')}\""]
+          "tags: [toplanti, tutanak]", "kayit: " + tirnak(klasor.replace(chr(92), "/"))]
     if bilgi.get("katilimcilar"):
-        on.append("katilimcilar: [" + ", ".join(f'"{k}"' for k in bilgi["katilimcilar"]) + "]")
+        on.append("katilimcilar: [" + ", ".join(map(tirnak, bilgi["katilimcilar"])) + "]")
     on.append("---")
     metin = "\n".join(on) + f"\n\n# Toplantı {bas:%d.%m.%Y %H:%M} · {ad}\n\n" + govde.strip() + \
         f"\n\n---\n*Tutanak ile yazıldı · döküm: [[{os.path.basename(klasor)}/dokum.md]] · " \

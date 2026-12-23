@@ -4,15 +4,23 @@ from __future__ import annotations
 import datetime as dt
 import os
 import sqlite3
+import unicodedata
 
 from .temizle import normal
 from .ayar import oku_json
+
+
+def sade(ad: str) -> str:
+    """Ad karşılaştırması: "İrem", "irem" ve "IREM" aynı (SQLite'ın lower'ı yalnız ASCII bilir)."""
+    t = unicodedata.normalize("NFKD", normal(ad or "").replace("ı", "i"))
+    return "".join(c for c in t if not unicodedata.combining(c))
 
 
 class Dizin:
     def __init__(self, kayitlar: str):
         os.makedirs(kayitlar, exist_ok=True)
         self.db = sqlite3.connect(os.path.join(kayitlar, "dizin.sqlite"))
+        self.db.create_function("sade", 1, sade, deterministic=True)
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS kayit(klasor TEXT PRIMARY KEY, ad TEXT, baslangic REAL, degisim REAL);
             CREATE VIRTUAL TABLE IF NOT EXISTS soz USING fts5(
@@ -61,8 +69,8 @@ class Dizin:
                "WHERE soz MATCH ?")
         param: list = [fts]
         if kim:
-            sql += " AND lower(s.kim) LIKE ?"
-            param.append(f"%{kim.lower()}%")
+            sql += " AND instr(sade(s.kim), ?) > 0"
+            param.append(sade(kim))
         sql += " ORDER BY k.baslangic DESC, s.t LIMIT ?"
         param.append(sinir)
         return [{"metin": m, "kim": w, "t": t, "klasor": k, "ad": a,

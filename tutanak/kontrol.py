@@ -65,12 +65,23 @@ def slug(ad: str) -> str:
     return t[:60] or "toplanti"
 
 
+def yeni_klasor(kok: str, ad: str) -> str:
+    """Her kayda ayrı klasör: aynı dakikada aynı adla başlayan ikinci kayıt ilkinin sesini ezmesin."""
+    n = 1
+    while True:
+        k = os.path.join(kok, ad if n == 1 else f"{ad}-{n}")
+        try:
+            os.makedirs(k)
+            return k
+        except FileExistsError:
+            n += 1
+
+
 def baslat(ayar: Ayar, ad: str, kisiler: list[str], kisi: int | None) -> str:
     a = aktif(ayar)
     if a:
         raise SystemExit(f"Süren kayıt var: {a['klasor']}\nÖnce: tutanak durdur")
-    klasor = os.path.join(ayar.kayitlar, time.strftime("%Y-%m-%d-%H%M-") + slug(ad))
-    os.makedirs(klasor, exist_ok=True)
+    klasor = yeni_klasor(ayar.kayitlar, time.strftime("%Y-%m-%d-%H%M-") + slug(ad))
     os.makedirs(ayar.ev, exist_ok=True)
     yaz_json(os.path.join(klasor, "kayit.json"), {"ad": ad, "katilimcilar": kisiler, "kisi": kisi}, ensure_ascii=False)
     py = sys.executable
@@ -89,10 +100,16 @@ def baslat(ayar: Ayar, ad: str, kisiler: list[str], kisi: int | None) -> str:
             raise SystemExit("Kaydedici başlarken öldü:\n" + _log(klasor))
         time.sleep(0.5)
     else:
+        open(os.path.join(klasor, "DUR"), "w").close()  # geç açılırsa sahipsiz kayıt sürmesin
         raise SystemExit("Kaydedici 20 sn'de başlamadı; kayit.log: " + klasor)
     yaz_json(aktif_yolu(ayar), {"klasor": klasor, "pid": p.pid}, ensure_ascii=False)
     print("Kayıt başladı:", klasor)
     print(_log(klasor).strip())
+    acik = oku_json(os.path.join(klasor, "durum.json"))["kanallar"]
+    for kanal, kim in (("diger", "Karşı tarafın sesi"), ("ben", "Mikrofonun")):
+        if kanal not in acik:
+            print(f"\n⚠ {kim} KAYDEDİLMİYOR (cihaz açılamadı). Araç 3 sn'de bir yeniden dener; "
+                  "kontrol: tutanak durum")
     print("\nHatırlatma: katılımcılara kayıt alındığını söyle (KVKK). Kulaklık takılı değilse mikrofon"
           " karşı tarafı da duyar.")
     return klasor

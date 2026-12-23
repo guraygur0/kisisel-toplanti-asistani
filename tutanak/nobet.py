@@ -90,7 +90,7 @@ def calistir(ayar: Ayar, otomatik: bool, otomatik_isle: bool, aralik: float = 5.
     print("Nöbet başladı. Toplantı uygulaması mikrofonu açınca " +
           ("kayıt OTOMATİK başlar/biter." if otomatik else "bildirim gelir.") + " Çıkmak için Ctrl+C.", flush=True)
     onceki = None
-    biz_baslattik = False
+    bizim = None  # nöbetçinin başlattığı kaydın klasörü; elle başlatılan kayda dokunulmaz
     sessiz_sayac = 0
     while True:
         try:
@@ -104,9 +104,11 @@ def calistir(ayar: Ayar, otomatik: bool, otomatik_isle: bool, aralik: float = 5.
                 pass
             elif otomatik:
                 ad = os.path.splitext(uyg)[0]
-                kontrol.baslat(ayar, f"{ad}-toplantisi", [], None)
-                biz_baslattik = True
-                bildir("Tutanak: kayıt başladı", f"{uyg} mikrofonu açtı. Katılımcılara kayıt alındığını söyle.")
+                try:
+                    bizim = kontrol.baslat(ayar, f"{ad}-toplantisi", [], None)
+                    bildir("Tutanak: kayıt başladı", f"{uyg} mikrofonu açtı. Katılımcılara kayıt alındığını söyle.")
+                except (SystemExit, Exception) as e:  # nöbet tek hatada ölmesin
+                    bildir("Tutanak: kayıt BAŞLAMADI", str(e)[:200])
             else:
                 bildir("Toplantı algılandı", f"{uyg} mikrofonu kullanıyor. Kaydetmek için: tutanak baslat")
         if uyg:
@@ -114,11 +116,16 @@ def calistir(ayar: Ayar, otomatik: bool, otomatik_isle: bool, aralik: float = 5.
         elif onceki:
             sessiz_sayac += 1
         # Mikrofon 30 sn kapalı kalırsa toplantı bitti say (kısa sessize alma kaydı bölmesin)
-        if biz_baslattik and suren and not uyg and sessiz_sayac * aralik >= 30:
-            klasor = kontrol.durdur(ayar)
-            biz_baslattik = False
-            bildir("Tutanak: kayıt bitti", os.path.basename(klasor))
-            if otomatik_isle:
+        if bizim and not uyg and sessiz_sayac * aralik >= 30:
+            klasor = None
+            if suren and suren["klasor"] == bizim:
+                try:
+                    klasor = kontrol.durdur(ayar)
+                    bildir("Tutanak: kayıt bitti", os.path.basename(klasor))
+                except (SystemExit, Exception) as e:
+                    bildir("Tutanak: kayıt durdurulamadı", str(e)[:200])
+            bizim = None
+            if otomatik_isle and klasor:
                 subprocess.Popen([sys.executable, "-m", "tutanak", "isle", klasor, "--not"],
                                  cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                  creationflags=0x08000000 if os.name == "nt" else 0)

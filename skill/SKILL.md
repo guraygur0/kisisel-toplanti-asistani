@@ -13,11 +13,11 @@ Her şey yerelde: ses ve ekran bilgisayardan çıkmaz; not yazımı dışında a
 Toplantının konusunu ve (biliniyorsa) katılımcıları öğren; bilinmiyorsa bir kez sor, yoksa geç.
 
 ```
-tutanak baslat --ad "<kısa konu>" --kisiler "Ad1,Ad2" [--kisi N]
+tutanak baslat "<kısa konu>" --kisiler "Ad1,Ad2" [--kisi N]
 ```
 
 - `--kisiler` Whisper'a ad ipucu olur ve nota bağlam verir. `--kisi N` = karşı taraftaki konuşmacı sayısı.
-- Çıktıdaki iki cihaz satırını kontrol et: `diger` doğru çıkışta (kulaklık), `ben` mikrofonda olmalı. "açılamadı" varsa söyle.
+- Çıktıdaki iki cihaz satırını kontrol et: `diger` doğru çıkışta (kulaklık), `ben` mikrofonda olmalı. "açılamadı" ya da ⚠ KAYDEDİLMİYOR varsa hemen söyle.
 - Kullanıcıya tek satır hatırlat: katılımcılara kayıt alındığını söylemeli (KVKK). Kulaklık yoksa yankı olur
   (araç ayıklar, ama kulaklık daha iyi).
 
@@ -34,7 +34,9 @@ Toplantı sürerken bekleme döngüsü kurma. İstenirse:
 tutanak durdur --isle
 ```
 
-İşleme uzun sürebilir (GPU'da 1 saatlik toplantı ≈ birkaç dakika); arka planda çalıştır. Çıktı:
+(`--isle` = döküm, not sende. Seçeneksiz `tutanak durdur` notu da ayrı bir Claude süreciyle yazar.)
+
+İşleme uzun sürebilir (1 saatlik toplantı ≈ 12–15 dk, bilgisayar meşgulse daha uzun); arka planda çalıştır. Çıktı:
 `dokum.md` (zamanlı, konuşmacılı), `dokum.json`, `dokum.srt/vtt`, `izle.html` (ses + eşzamanlı döküm + kareler).
 
 Ses profili kayıtlı kişiler adıyla gelir; diğerleri `K0`, `K1`…
@@ -50,7 +52,8 @@ Tercihen kendin yaz (Claude Code içindeysen ek bir çağrı gerekmez):
 4. Bölümler: Katılanlar · Özet (3–6 madde) · Kararlar · Görevler (`- [ ] Kim: ne 📅 YYYY-AA-GG`) ·
    Açık sorular · İşaretlenen anlar · Ayrıntı (`[SS:DD]` damgalı) · Ekrandan notlar.
    Söyleneni çıkarımdan ayır; belirsize "(dökümde belirsiz)" yaz. Uydurma.
-5. Nereye yazacağını sor (not klasörü / Obsidian vault'u; yoksa kayıt klasörüne `not.md`).
+5. Yer: `tutanak ayar` çıktısında `obsidian_klasor` doluysa sormadan oraya, ayrıca kayıt klasörüne `not.md`.
+   Boşsa yalnız kayıt klasörüne.
    Ad: `Toplantı YYYY-AA-GG - <konu>.md`. Var olan notun üstüne yazma.
 
 Kullanıcı ayrı bir süreçte istiyorsa: `tutanak not` (Claude Code CLI ya da API ile `not.md` + ayarlıysa Obsidian).
