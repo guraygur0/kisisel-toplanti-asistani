@@ -85,6 +85,22 @@ def segment_supheli_mi(no_speech_prob: float, avg_logprob: float, compression_ra
     return False
 
 
+_ISTEM_KALIBI = {"toplantı", "notu", "geçen", "adlar", "ve", "terimler"}
+
+
+def ipucu_yankisi_mi(metin: str, guven: float, terimler: list[str]) -> bool:
+    """Whisper sessiz/gürültülü yerde kendisine ipucu verilen ad listesini "duyabilir" ("Mert, Cengiz, Mert").
+
+    Bütün sözcükleri ipucundan gelen ifade: 4+ sözcükse ya da güveni düşük 2-3 sözcükse uydurmadır.
+    Tek ad ("Mert?") ve güvenli kısa hitap ("Cengiz, Mert.") korunur.
+    """
+    s = normal(metin).split()
+    ipucu = {k for t in terimler for k in normal(t).split()}
+    if len(s) < 2 or not ipucu or not any(k in ipucu for k in s) or any(k not in ipucu | _ISTEM_KALIBI for k in s):
+        return False
+    return len(s) >= 4 or guven < 0.55
+
+
 def temizle(metin: str) -> str:
     """Tek ifade için tam temizlik; boş dönerse ifade atılmalı."""
     t = tekrarlari_sik(metin)

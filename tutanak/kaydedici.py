@@ -44,6 +44,7 @@ class Kayit:
         self._log = open(os.path.join(klasor, "kayit.log"), "a", encoding="utf-8")
         self._log_kilit = threading.Lock()
         self.t0 = time.time()
+        self._sayac0 = time.perf_counter()
         self.dur = threading.Event()
         self.kare_sayisi = 0
         self.izler: dict[str, Iz] = {}
@@ -57,7 +58,8 @@ class Kayit:
             self._log.flush()
 
     def sn(self) -> float:
-        return time.time() - self.t0
+        # Sayaç, duvar saati değil: kayıt sırasında Windows saati eşitlerse zaman çizgisi kaymasın.
+        return time.perf_counter() - self._sayac0
 
     def duraklatildi(self) -> bool:
         return os.path.exists(os.path.join(self.klasor, "DURAKLAT"))
@@ -157,10 +159,7 @@ class Kayit:
     def durum_yaz(self) -> None:
         d = {"t": round(self.sn(), 1), "kare": self.kare_sayisi, "duraklatildi": self.duraklatildi(),
              "kanallar": {k: iz.durum() for k, iz in list(self.izler.items())}}
-        gecici = os.path.join(self.klasor, "durum.json.tmp")
-        with open(gecici, "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False)
-        os.replace(gecici, os.path.join(self.klasor, "durum.json"))
+        yaz_json(os.path.join(self.klasor, "durum.json"), d, ensure_ascii=False)
 
     # ---- ana döngü ----
     def calistir(self) -> None:
@@ -206,7 +205,10 @@ class Kayit:
                 os.remove(os.path.join(self.klasor, f))
             except FileNotFoundError:
                 pass
-        self.durum_yaz()
+        try:
+            self.durum_yaz()
+        except Exception as e:
+            self.yaz(f"durum: {e}")
         self.yaz(f"kayıt bitti, süre {self.sn():.0f} sn, {self.kare_sayisi} kare")
         open(os.path.join(self.klasor, "BITTI"), "w").close()
 

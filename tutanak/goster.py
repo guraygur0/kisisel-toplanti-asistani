@@ -8,6 +8,8 @@ from __future__ import annotations
 import html
 import json
 import os
+import re
+
 from .ayar import oku_json
 
 SABLON = r"""<!DOCTYPE html>
@@ -33,6 +35,9 @@ main{max-width:980px;margin:0 auto;padding:12px 20px 80px}
 .kare img{max-width:320px;border-radius:8px;border:1px solid var(--c);display:block}
 .isaret{font-weight:600}mark{background:#ffe06680;color:inherit;border-radius:3px}
 .bos{color:var(--s);padding:30px;text-align:center}
+#not{max-width:980px;margin:12px auto 0;padding:6px 24px 14px;background:var(--k);border:1px solid var(--c);border-radius:12px}
+#not summary{cursor:pointer;font-weight:600;padding:6px 0}#not h3{font-size:15px;margin:14px 0 4px}#not ul{margin:4px 0;padding-left:20px}
+#not a{color:var(--v);cursor:pointer;font-variant-numeric:tabular-nums}
 #buyuk{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center;z-index:9}
 #buyuk img{max-width:95vw;max-height:95vh}
 </style></head><body>
@@ -47,6 +52,7 @@ main{max-width:980px;margin:0 auto;padding:12px 20px 80px}
  </div>
  <div class="kisiler" id="kisiler"></div>
 </header>
+<details id="not" open hidden><summary>Toplantı notu</summary><div></div></details>
 <main id="liste"></main>
 <div id="buyuk"><img alt=""></div>
 <script>
@@ -61,6 +67,14 @@ const kd=document.getElementById("kisiler");
 V.konusmacilar.forEach(k=>{const e=document.createElement("span");e.className="kisi";
  e.innerHTML=`<i style="background:${renk[k.kim]}"></i><b>${kac(k.kim)}</b><small>%${k.pay} · ${sure(k.sure)}</small>`;
  e.onclick=()=>{kapali.has(k.kim)?kapali.delete(k.kim):kapali.add(k.kim);e.classList.toggle("kapali");ciz()};kd.appendChild(e)});
+if(V.not){ // küçük Markdown: başlık, madde, onay kutusu, kalın; [SS:DD] o ana atlar
+ const sat=t=>kac(t).replace(/`/g,"").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/\[((?:\d+:)?\d{1,2}:\d{2})\]/g,(x,z)=>`<a data-z="${z.split(":").reduce((a,b)=>a*60+ +b,0)}">[${z}]</a>`);
+ let h="",ul=false;for(const s of V.not.split("\n")){const m=s.match(/^\s*[-*] (.*)/);
+  if(m){if(!ul){h+="<ul>";ul=true}h+="<li>"+sat(m[1].replace(/^\[ \]/,"☐").replace(/^\[[xX]\]/,"☑"))+"</li>";continue}
+  if(ul){h+="</ul>";ul=false}if(/^#\s/.test(s)||/^---/.test(s)||!s.trim())continue;
+  const b=s.match(/^#{2,}\s+(.*)/);h+=b?`<h3>${sat(b[1])}</h3>`:`<p>${sat(s)}</p>`}
+ const n=document.getElementById("not");n.hidden=false;n.querySelector("div").innerHTML=h+(ul?"</ul>":"");
+ n.onclick=e=>{if(e.target.dataset.z){ses.currentTime=+e.target.dataset.z;ses.play()}}}
 let satirlar=[];
 function ciz(){
  const q=document.getElementById("ara").value.trim().toLocaleLowerCase("tr");const kg=document.getElementById("karegizle").checked;
@@ -86,7 +100,7 @@ ses.addEventListener("timeupdate",()=>{const t=ses.currentTime;let bul=null;
 document.getElementById("hiz").onchange=e=>ses.playbackRate=+e.target.value;ses.playbackRate=1.5;
 document.getElementById("ara").oninput=ciz;document.getElementById("karegizle").onchange=ciz;
 const by=document.getElementById("buyuk");function buyut(s){by.querySelector("img").src=s;by.style.display="flex"}by.onclick=()=>by.style.display="none";
-document.addEventListener("keydown",e=>{if(e.target.tagName==="INPUT")return;
+document.addEventListener("keydown",e=>{if(/INPUT|SELECT|SUMMARY/.test(e.target.tagName))return;
  if(e.code==="Space"){e.preventDefault();ses.paused?ses.play():ses.pause()}
  if(e.code==="ArrowRight")ses.currentTime+=5;if(e.code==="ArrowLeft")ses.currentTime-=5;if(e.key==="Escape")by.style.display="none"});
 ciz();
@@ -100,6 +114,10 @@ def olustur(klasor: str) -> str:
         raise SystemExit("Önce işle: tutanak isle")
     veri = oku_json(yol)
     veri.pop("kelimeler", None)
+    ny = os.path.join(klasor, "not.md")
+    if os.path.exists(ny):
+        with open(ny, encoding="utf-8") as f:
+            veri["not"] = re.sub(r"\A---\n.*?\n---\n", "", f.read(), flags=re.S).strip()
     baslik = html.escape(f"{veri.get('ad', '')} · Tutanak")
     gomulu = json.dumps(veri, ensure_ascii=False).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     sayfa = SABLON.replace("__BASLIK__", baslik).replace("__VERI__", gomulu)

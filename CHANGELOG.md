@@ -1,5 +1,30 @@
 # Değişiklik günlüğü
 
+## 1.3.0 — 2026-12-25
+
+Repo adı: Kişisel Toplantı Asistanı (`kisisel-toplanti-asistani`). Komut hâlâ `tutanak`.
+
+Yeni:
+
+- `tutanak panel`: tıklanan küçük pencere (başlat, işaretle, duraklat, bitir + not); `--kisayol` masaüstüne koyar
+- `tutanak sor`: toplantılara soru; kaynaklı (toplantı, tarih, dakika) yanıt
+- `tutanak gorevler`: bütün notlardan açık görevler, geciken uyarısı, `--bitti`
+- Aynı adlı toplantıda önceki açık görevler yeni notta izlenir ("Geçen toplantıdan")
+- `tutanak duzelt "yanlış=doğru"`: hep yanlış duyulan terimler için kalıcı düzeltme sözlüğü
+- `tutanak isle --hepsi`; `durum` işlemenin hangi aşamada olduğunu gösterir
+- Oynatıcıda toplantı notu; nottaki [SS:DD] damgası o ana atlar
+- `tutanak not --govde dosya.md`: hazır notu doğru başlık ve yerle kaydeder
+
+Düzeltilen:
+
+- Bilgisayar kapanıp açılınca eski kaydedicinin süreç numarası başka programa verilirse kayıt "sürüyor" görünüyor,
+  yeni kayıt başlatılamıyordu
+- `adlandir` ile verilen adlar kayıt yeniden işlenince kayboluyordu
+- Aynı kayıt aynı anda iki kez işlenebiliyordu
+- Sessiz mikrofonda Whisper, ipucu verilen adları konuşulmuş gibi yazabiliyordu ("Mert, Cengiz, Mert")
+- Kayıt sırasında Windows saati eşitlenirse zaman çizgisi kayabiliyordu
+- Durum dosyası okunurken yazma denemesi Windows'ta hata verebiliyordu
+
 ## 1.2.0 — 2026-12-23
 
 Güvenilirlik: kayıt kaybettirebilecek hatalar ve kullanım.

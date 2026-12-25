@@ -50,6 +50,10 @@ class Ayar:
     def profil_dosyasi(self) -> str:
         return os.path.join(EV, "sesler.json")
 
+    @property
+    def duzeltme_dosyasi(self) -> str:
+        return os.path.join(EV, "duzeltmeler.json")
+
 
 _ORTAM = {
     "kayitlar": "TUTANAK_KAYITLAR",
@@ -117,7 +121,20 @@ def yaz_json(yol: str, veri, **kw) -> None:
     gecici = yol + ".tmp"
     with open(gecici, "w", encoding="utf-8") as f:
         json.dump(veri, f, **kw)
-    os.replace(gecici, yol)
+    tasi(gecici, yol)
+
+
+def tasi(gecici: str, yol: str) -> None:
+    """os.replace; Windows'ta hedefi o an başkası okuyorsa (panel, `tutanak durum`) kısa süre yeniden dener."""
+    import time
+    for kalan in range(20, -1, -1):
+        try:
+            os.replace(gecici, yol)
+            return
+        except PermissionError:
+            if not kalan:
+                raise
+            time.sleep(0.02)
 
 
 def log(m: str) -> None:

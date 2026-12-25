@@ -1,4 +1,4 @@
-# GurOS Toplantı Asistanı
+# Kişisel Toplantı Asistanı
 
 **Türkçe** · [English](#english)
 
@@ -30,6 +30,10 @@ Ses ve ekran bilgisayardan çıkmaz. Döküm, konuşmacı ayrımı ve tanıma ta
 | **Not** | Claude (Claude Code aboneliğinle ya da API) kareleri de okuyup Katılanlar · Özet · Kararlar · Görevler (📅 tarihli, Obsidian Tasks biçimi) · Açık sorular · İşaretlenen anlar · Ayrıntı yazar. |
 | **Oynatıcı** | `izle.html`: ses + eşzamanlı döküm; satıra tıkla o ana atla, konuşmacı süzgeci, arama, kareler, konuşma süresi payları. |
 | **Arama** | `tutanak ara bütçe --kim Cengiz` — bütün toplantılarda (SQLite FTS5, Türkçe aksansız da bulur). |
+| **Panel** | `tutanak panel`: küçük pencere; tıklayarak başlat, işaretle, duraklat, bitir. Ses düzeyleri ve uyarılar canlı. Ekran karelerinde görünmez. |
+| **Soru** | `tutanak sor "bütçeye ne karar verdik?"` — ilgili yerler yerelde bulunur, Claude toplantı ve dakika göstererek yanıtlar. |
+| **Görevler** | `tutanak gorevler`: bütün toplantılardan açık görevler. Obsidian'da işaretlediğin kutu burada da bitmiş sayılır. |
+| **Süreklilik** | Aynı adlı toplantının yeni notu, geçen seferden açık kalan görevleri tek tek izler (bitti / sürüyor / konuşulmadı). |
 | **Nöbet** | `tutanak nobet`: Zoom/Teams/tarayıcı mikrofonu açınca bildirim; `--otomatik` ile kayıt kendiliğinden başlar/biter. |
 
 ## Cengiz'in aracına göre neler değişti
@@ -48,7 +52,7 @@ Ses ve ekran bilgisayardan çıkmaz. Döküm, konuşmacı ayrımı ve tanıma ta
 | Kayıt sırasında | Süre, kare sayısı | Ses seviyeleri, "mikrofon 2 dk'dır sessiz" uyarısı, **duraklat/devam**, **⭐ işaret**, unutulan kayda süre sınırı |
 | Çıktı | `dokum.md` | `dokum.md/json/srt/vtt`, `izle.html`, konuşma süresi tablosu, `not.md`, `gorevler.json` |
 | Eski kayıtlar | — | Cengiz'in biçimindeki kayıtlar (`diger.wav`/`ben.wav`) da işlenir |
-| Test | — | 41 birim testi (CI: Windows + Ubuntu) + puanlayan değerlendirme düzeneği |
+| Test | — | 82 birim testi (CI: Windows + Ubuntu) + puanlayan değerlendirme düzeneği |
 
 ## Gereksinimler
 
@@ -60,12 +64,13 @@ Ses ve ekran bilgisayardan çıkmaz. Döküm, konuşmacı ayrımı ve tanıma ta
 ## Kurulum
 
 ```powershell
-git clone https://github.com/guraygur0/guros-toplanti-asistani.git
-cd guros-toplanti-asistani
+git clone https://github.com/guraygur0/kisisel-toplanti-asistani.git
+cd kisisel-toplanti-asistani
 pip install -e .            # NVIDIA GPU ve torch yoksa: pip install -e .[gpu]
 tutanak modeller            # ayrım modelleri + Whisper (önbellekte varsa inmez)
 tutanak skill               # Claude Code skill'i: "toplantıyı kaydet" de yeter
 tutanak doktor              # her parçayı dener
+tutanak panel --kisayol     # isteğe bağlı: masaüstüne kısayol
 ```
 
 Ayarlar `~/.tutanak/ayar.toml` (`tutanak ayar --olustur` örnek yazar): kayıt ve model klasörü, Whisper modeli,
@@ -74,6 +79,9 @@ dil, adın, **sözlük** (özel adlar/terimler), Obsidian klasörü, not motoru.
 ## Kullanım
 
 **Claude Code ile:** "toplantıyı kaydet" → toplantı → "bitti, notları çıkar".
+
+**Pencereyle:** `tutanak panel` (ya da masaüstü kısayolu) → konuyu yaz → *Kaydı başlat* → *Bitir ve not çıkar*.
+Pencereyi kapatmak kaydı ya da işlemeyi durdurmaz.
 
 **Elle:**
 
@@ -86,6 +94,10 @@ tutanak durdur                    # bitir + dök + not yaz (--isle: notsuz, --ya
 tutanak goster                    # oynatıcı
 tutanak adlandir K0=Cengiz K1=Mert --ogret
 tutanak ara veritabanı --kim Mert
+tutanak sor "Mert göç için hangi tarihi verdi?"
+tutanak gorevler --kim Mert       # açık görevler; --bitti "göç" notundaki kutuyu işaretler
+tutanak duzelt "hacı katon=hackathon"   # hep yanlış duyulan terim; sonraki dökümlerde kendiliğinden
+tutanak isle --hepsi --not        # yarım kalan / işlenmemiş bütün kayıtlar
 ```
 
 Kayıtlar `kayitlar/YYYY-AA-GG-SSDD-<ad>/` altına gider:
@@ -113,7 +125,7 @@ kaydedici ─┬─ loopback  → parça WAV'lar ─┐
 ## Ölçülen kalite
 
 [`degerlendirme/`](degerlendirme/) bilinen konuşmacılı sentetik toplantılar üretip hattı kelime düzeyinde
-puanlar. RTX 3070 Laptop, 20 mantıksal çekirdek (doğruluk 1.2'de de aynı; süreler 1.1):
+puanlar. RTX 3070 Laptop, 20 mantıksal çekirdek (doğruluk 1.3'te de aynı; süreler 1.1):
 
 | Senaryo | Ses | İşleme | Konuşmacı doğruluğu | WER* | Küme | Yankı / uydurma |
 |---|---|---|---|---|---|---|
@@ -150,7 +162,8 @@ toplantı henüz ölçülmedi.
   Bu aracın kullanımından kullanıcı sorumludur.
 - Ses profilleri (`~/.tutanak/sesler.json`) sesten türetilmiş gömmelerdir; kişisel veridir, yalnız bu
   bilgisayarda kalır. Kişinin isteği üzerine `tutanak kisiler --sil Ad`.
-- Not motoru `claude-cli` ya da `api` ise döküm ve seçili kareler Anthropic'e gider; tamamen yerel kalmak
+- Not motoru `claude-cli` ya da `api` ise döküm ve seçili kareler Anthropic'e gider; `tutanak sor` da ilgili
+  döküm parçalarını ve notları gönderir; tamamen yerel kalmak
   için `not_motoru = "yok"`.
 - `tutanak temizle` yalnız listeler; `--uygula` ile sesler Geri Dönüşüm Kutusu'na gider (geri alınabilir).
 
@@ -168,7 +181,7 @@ Kod: [MIT](LICENSE) (Güray Gür, Cengiz Onur İzci). İndirilen modellerin kend
 
 <a id="english"></a>
 
-# GurOS Meeting Assistant (English)
+# Personal Meeting Assistant (English)
 
 The command is `tutanak` — Turkish for "minutes" (of a meeting). A local-first tool that records video meetings on your own
 Windows machine and produces a **speaker-separated transcript**, a click-to-seek player, **speakers recognised
@@ -198,6 +211,9 @@ tutanak baslat "sprint planning" --kisiler "Alice,Bob"   # start
 tutanak durdur          # stop, transcribe, write notes
 tutanak goster          # open the player
 tutanak ara budget      # search all meetings
+tutanak panel           # small control window
+tutanak sor "what did we decide about the budget?"   # ask, with cited answers
+tutanak gorevler        # open action items across meetings
 ```
 
 **Get consent before recording.** You are responsible for how you use this tool. License: MIT.

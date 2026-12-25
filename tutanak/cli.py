@@ -1,5 +1,6 @@
 """tutanak — komut satırı.
 
+  tutanak panel                           küçük pencere: tıklayarak kaydet, işaretle, bitir
   tutanak baslat "sprint planlama" --kisiler "Cengiz,Mert"
   tutanak durum | duraklat | devam | isaret "karar burada"
   tutanak durdur                          bitir + döküm + not (--isle: yalnız döküm, --yalniz: yalnız bitir)
@@ -7,6 +8,9 @@
   tutanak not [kayıt]                     toplantı notu (Claude) → not.md (+ Obsidian)
   tutanak adlandir K0=Cengiz K1=Mert --ogret   etiketleri düzelt, sesleri öğren
   tutanak ara "bütçe" [--kim Cengiz]      bütün toplantılarda ara
+  tutanak sor "bütçeye ne karar verdik?"   toplantılara soru sor, kaynaklı yanıt
+  tutanak gorevler [--kim Mert]           bütün toplantılardan açık görevler
+  tutanak duzelt "hacı katon=hackathon"   hep yanlış duyulan terimi öğret
   tutanak nobet [--otomatik]              toplantı başlayınca haber ver / kaydet
   tutanak liste | goster | kisiler | modeller | doktor | ayar | temizle | skill
 """
@@ -17,7 +21,7 @@ import os
 import sys
 
 from . import __version__
-from .ayar import ORNEK, ayar_yolu, yukle, oku_json
+from .ayar import ORNEK, ayar_yolu, yukle, oku_json, yaz_json
 
 
 def _liste(s: str | None) -> list[str]:
@@ -41,6 +45,8 @@ def k_durdur(a, ayar):
 
 
 def k_isle(a, ayar):
+    if getattr(a, "hepsi", False):
+        return _hepsini_isle(a, ayar)
     from . import goster, kontrol
     from .isle import isle
     k = kontrol.sec(ayar, a.klasor)
@@ -52,6 +58,7 @@ def k_isle(a, ayar):
         from . import notyaz
         try:
             notyaz.yaz(k, ayar)
+            goster.olustur(k)  # not oynatıcıya da girsin
         except Exception as e:  # döküm hazır; not sonradan yazılabilir
             print(f"\n⚠ Döküm hazır ama not yazılamadı: {e}\n"
                   f"  Yeniden dene: tutanak not \"{os.path.basename(k)}\"")
@@ -60,9 +67,101 @@ def k_isle(a, ayar):
         os.startfile(html)  # noqa: S606 — kullanıcının kendi dosyası
 
 
+def _hepsini_isle(a, ayar):
+    """Yarım kalan ya da hiç işlenmemiş kayıtlar; biri başarısız olursa ötekiler sürer."""
+    from . import kontrol
+    bekleyen = kontrol.islenmemisler(ayar)
+    print(f"{len(bekleyen)} işlenmemiş kayıt")
+    hatali = []
+    for k in bekleyen:
+        try:
+            k_isle(argparse.Namespace(**{**vars(a), "klasor": k, "hepsi": False, "ac": False}), ayar)
+        except (SystemExit, Exception) as e:
+            hatali.append(k)
+            print(f"⚠ {os.path.basename(k)}: {e}")
+    if hatali:
+        raise SystemExit(f"{len(hatali)} kayıt tamamlanamadı: " + ", ".join(map(os.path.basename, hatali)))
+
+
 def k_not(a, ayar):
-    from . import kontrol, notyaz
-    notyaz.yaz(kontrol.sec(ayar, a.klasor), ayar, motor=a.motor, model=a.model, obsidian=not a.obsidian_yok)
+    from . import goster, kontrol, notyaz
+    govde = None
+    if a.govde:
+        with open(a.govde, encoding="utf-8") as f:
+            govde = f.read()
+    k = kontrol.sec(ayar, a.klasor)
+    notyaz.yaz(k, ayar, motor=a.motor, model=a.model, obsidian=not a.obsidian_yok, govde=govde)
+    if os.path.exists(os.path.join(k, "dokum.json")):
+        goster.olustur(k)
+
+
+def k_sor(a, ayar):
+    from . import kontrol, sor
+    tek = kontrol.sec(ayar, a.kayit) if a.kayit else None
+    print("\n" + sor.sor(ayar, " ".join(a.soru), kontrol.kayitlar(ayar), tek, a.motor, a.model))
+
+
+def k_gorevler(a, ayar):
+    import datetime as dt
+    from . import gorevler, kontrol
+    from .arama import sade
+    hepsi = gorevler.topla(ayar, kontrol.kayitlar(ayar), a.kim, a.hepsi)
+    if a.bitti:
+        uyan = [g for g in hepsi if not g["bitti"] and sade(a.bitti) in sade(g["ne"])]
+        if len(uyan) != 1:
+            raise SystemExit("Eşleşen açık görev yok." if not uyan else "Birden çok görev eşleşti, daha ayırt edici yaz:\n" +
+                             "\n".join(f"  - {g['ne']}" for g in uyan))
+        gorevler.bitir(uyan[0])
+        print(f"✅ {uyan[0]['ne']}")
+        return
+    if not hepsi:
+        print("Açık görev yok.")
+    bugun = dt.date.today().isoformat()
+    for g in hepsi:
+        gec = "  ⚠ gecikti" if g["tarih"] and g["tarih"] < bugun and not g["bitti"] else ""
+        print(f" [{'x' if g['bitti'] else ' '}] {g['kim'] + ': ' if g['kim'] else ''}{g['ne']}"
+              f"{' 📅 ' + g['tarih'] if g['tarih'] else ''}{gec}   · {g['toplanti']}")
+
+
+def k_duzelt(a, ayar):
+    from . import duzelt, goster, kontrol
+    from .cikti import hepsini_yaz, json_oku
+    from .isle import isaretler, kareler
+    yol = ayar.duzeltme_dosyasi
+    if a.sil:
+        print("silindi:" if duzelt.sil(yol, a.sil) else "böyle bir düzeltme yok:", a.sil)
+        return
+    ciftler = {}
+    for e in a.ciftler:
+        y, ayrac, d = e.partition("=")
+        if not ayrac or not y.strip() or not d.strip():
+            raise SystemExit(f"Biçim: \"yanlış=doğru\" (verilen: {e})")
+        ciftler[y] = d
+    if not ciftler:
+        for y, d in duzelt.oku(yol).items():
+            print(f"  {y} → {d}")
+        return
+    sozluk = duzelt.ekle(yol, ciftler)
+    print("öğrenildi; bundan sonraki dökümlerde kendiliğinden düzelir.")
+    hedef = [k for k in (kontrol.kayitlar(ayar) if a.hepsi else kontrol.kayitlar(ayar)[:1])
+             if os.path.exists(os.path.join(k, "dokum.json")) and not kontrol.islem(k)]
+    for k in hedef:
+        veri, ifadeler = json_oku(k)
+        n = duzelt.uygula(ifadeler, sozluk)
+        if n:
+            bilgi = oku_json(os.path.join(k, "kayit.json"))
+            bilgi.setdefault("ad", veri.get("ad"))
+            hepsini_yaz(k, ifadeler, kareler(k), isaretler(k), bilgi, veri.get("notlar"))
+            goster.olustur(k)
+            print(f"  {os.path.basename(k)}: {n} yer düzeltildi")
+
+
+def k_panel(a, ayar):
+    from . import panel
+    if a.kisayol:
+        print("Masaüstü kısayolu:", panel.kisayol())
+    else:
+        panel.calistir(ayar)
 
 
 def k_goster(a, ayar):
@@ -71,6 +170,17 @@ def k_goster(a, ayar):
     print(html)
     if not a.yazdir and os.name == "nt":
         os.startfile(html)  # noqa: S606
+
+
+def _elle_kaydet(k, ifadeler):
+    """Verilen adları kümeyle birlikte sakla: yeniden işlemede (`isle`) kaybolmasın."""
+    kj = os.path.join(k, "konusmacilar.json")
+    if not os.path.exists(kj):
+        return
+    veri = oku_json(kj)
+    veri["elle"] = {i.ham: i.kim for i in ifadeler
+                    if i.ham in veri.get("merkezler", {}) and i.kim not in (i.ham, veri.get("eslesme", {}).get(i.ham))}
+    yaz_json(kj, veri, ensure_ascii=False)
 
 
 def k_adlandir(a, ayar):
@@ -85,8 +195,11 @@ def k_adlandir(a, ayar):
             raise SystemExit(f"Biçim: K0=Ad (verilen: {e})")
         x, y = e.split("=", 1)
         eslesme[x.strip()] = y.strip()
+    if kontrol.islem(k):
+        raise SystemExit("Bu kayıt şu an işleniyor; bitince yeniden dene.")
     veri, ifadeler = json_oku(k)
     etiketleri_uygula(ifadeler, eslesme)
+    _elle_kaydet(k, ifadeler)
     bilgi = oku_json(os.path.join(k, "kayit.json"))
     bilgi.setdefault("ad", veri.get("ad"))
     hepsini_yaz(k, ifadeler, kareler(k), isaretler(k), bilgi, veri.get("notlar"))
@@ -271,6 +384,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--ham-sakla", action="store_true", help="ham WAV parçalarını silme")
     p.add_argument("--not", dest="not_", action="store_true", help="ardından not yaz")
     p.add_argument("--ac", action="store_true", help="bitince oynatıcıyı aç")
+    p.add_argument("--hepsi", action="store_true", help="işlenmemiş bütün kayıtlar")
     p.set_defaults(f=k_isle)
 
     p = alt.add_parser("not", help="dökümden toplantı notu yaz (Claude)")
@@ -278,7 +392,31 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--motor", choices=["claude-cli", "api"])
     p.add_argument("--model")
     p.add_argument("--obsidian-yok", action="store_true")
+    p.add_argument("--govde", metavar="DOSYA", help="modeli çağırma, bu dosyadaki hazır notu yerine koy")
     p.set_defaults(f=k_not)
+
+    p = alt.add_parser("panel", help="küçük kontrol penceresi")
+    p.add_argument("--kisayol", action="store_true", help="masaüstüne kısayol koy")
+    p.set_defaults(f=k_panel)
+
+    p = alt.add_parser("sor", help="toplantılara soru sor (Claude, kaynak göstererek)")
+    p.add_argument("soru", nargs="+")
+    p.add_argument("--kayit", help="yalnız bu kayıt (adının bir parçası)")
+    p.add_argument("--motor", choices=["claude-cli", "api"])
+    p.add_argument("--model")
+    p.set_defaults(f=k_sor)
+
+    p = alt.add_parser("gorevler", help="bütün toplantılardan çıkan açık görevler")
+    p.add_argument("--kim")
+    p.add_argument("--hepsi", action="store_true", help="bitenler de")
+    p.add_argument("--bitti", metavar="METİN", help="metni geçen görevi notunda işaretle")
+    p.set_defaults(f=k_gorevler)
+
+    p = alt.add_parser("duzelt", help="hep yanlış duyulan terimi öğret: \"yanlış=doğru\"")
+    p.add_argument("ciftler", nargs="*")
+    p.add_argument("--hepsi", action="store_true", help="eski dökümlerin hepsine de uygula (yoksa yalnız en yeni)")
+    p.add_argument("--sil", metavar="YANLIŞ")
+    p.set_defaults(f=k_duzelt)
 
     p = alt.add_parser("goster", help="oynatıcıyı (izle.html) üret ve aç")
     p.add_argument("klasor", nargs="?")

@@ -60,6 +60,14 @@ class Dizin:
                     self.db.execute("DELETE FROM kayit WHERE klasor=?", (k,))
         return n
 
+    def ilgili(self, kokler: list[str], sinir: int = 80) -> list[dict]:
+        """Köklerden herhangi birini içeren satırlar, en ilgiliden (bm25) başlayarak."""
+        if not kokler:
+            return []
+        fts = " OR ".join(f'"{k}"*' for k in kokler)
+        return [{"t": t, "klasor": k} for t, k in self.db.execute(
+            "SELECT t, klasor FROM soz WHERE soz MATCH ? ORDER BY bm25(soz) LIMIT ?", (fts, sinir))]
+
     def ara(self, sorgu: str, kim: str | None = None, sinir: int = 30) -> list[dict]:
         terimler = [t for t in normal(sorgu).split() if t]
         if not terimler:

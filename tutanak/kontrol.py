@@ -37,6 +37,90 @@ def canli(pid: int) -> bool:
     return kod.value == 259  # STILL_ACTIVE
 
 
+def surec_baslangici(pid: int) -> float | None:
+    """Sürecin başladığı an (epoch sn); bilinemiyorsa None."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    h = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))
+    if not h:
+        return None
+    z = [ctypes.c_ulonglong() for _ in range(4)]
+    tamam = ctypes.windll.kernel32.GetProcessTimes(h, *(ctypes.byref(x) for x in z))
+    ctypes.windll.kernel32.CloseHandle(h)
+    return z[0].value / 1e7 - 11644473600 if tamam else None
+
+
+def ayni_surec(pid: int | None, an: float) -> bool:
+    """`an`da yaşadığı bilinen süreç hâlâ çalışıyor mu?
+
+    Yalnız PID'e bakmak yetmez: bilgisayar yeniden açılınca aynı numara başka bir programa verilebilir
+    ve bitmiş kayıt sonsuza dek "sürüyor" görünür. O andan sonra başlamış süreç bizimki değildir.
+    """
+    if not pid or not canli(pid):
+        return False
+    bas = surec_baslangici(pid)
+    return bas is None or bas <= an + 5
+
+
+# ---- işleme kilidi ----
+KILIT = "ISLENIYOR"
+
+
+def islem(klasor: str) -> dict | None:
+    """Bu kaydı şu an işleyen süreç: {"pid", "bas", "asama"} ya da None (ölü kilit yok sayılır)."""
+    yol = os.path.join(klasor, KILIT)
+    try:
+        o = oku_json(yol)
+        return o if ayni_surec(o.get("pid"), o.get("bas", 0)) else None
+    except (OSError, ValueError):
+        return None
+
+
+class Kilit:
+    """Aynı kaydın iki kez aynı anda işlenmesini önler ve aşamayı dışarıya (panel, durum) gösterir."""
+
+    def __init__(self, klasor: str):
+        self.yol = os.path.join(klasor, KILIT)
+        self.klasor = klasor
+        self.bas = time.time()
+        self.son = ""
+
+    def __enter__(self) -> "Kilit":
+        o = islem(self.klasor)
+        if o:
+            raise SystemExit(f"Bu kayıt şu an zaten işleniyor ({o.get('asama') or 'başlıyor'}): "
+                             f"{os.path.basename(self.klasor)}")
+        try:
+            os.remove(self.yol)  # ölü kilit
+        except FileNotFoundError:
+            pass
+        try:
+            os.close(os.open(self.yol, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        except FileExistsError:
+            raise SystemExit("Bu kayıt şu an zaten işleniyor: " + os.path.basename(self.klasor)) from None
+        self.asama("başlıyor")
+        return self
+
+    def asama(self, metin: str) -> None:
+        if metin != self.son:
+            self.son = metin
+            try:
+                yaz_json(self.yol, {"pid": os.getpid(), "bas": self.bas, "asama": metin}, ensure_ascii=False)
+            except OSError:
+                pass  # gösterge yazılamadı diye işleme durmasın
+
+    def oran(self, ad: str):
+        """motor.dok için ilerleme bildirimi: 0–1 → "ad %40"."""
+        return lambda o: self.asama(f"{ad} %{int(100 * max(0.0, min(1.0, o)))}")
+
+    def __exit__(self, *_) -> None:
+        try:
+            os.remove(self.yol)
+        except OSError:
+            pass
+
+
 def aktif(ayar: Ayar) -> dict | None:
     yol = aktif_yolu(ayar)
     if not os.path.exists(yol):
@@ -46,7 +130,7 @@ def aktif(ayar: Ayar) -> dict | None:
     if os.path.exists(os.path.join(k, "BITTI")):  # kaydedici kendi durmuş (süre sınırı, hata)
         os.remove(yol)
         return None
-    if not canli(a.get("pid")):
+    if not ayni_surec(a.get("pid"), os.path.getmtime(yol)):
         # Kaydedici çökmüş ya da bilgisayar kapanmış: ses parçaları diskte, kayıt kurtarılabilir.
         with open(os.path.join(k, "kayit.log"), "a", encoding="utf-8") as f:
             f.write(time.strftime("%H:%M:%S ") + "kaydedici beklenmedik biçimde durdu (süreç yok)\n")
@@ -122,6 +206,10 @@ def _log(klasor: str) -> str:
 
 def durum(ayar: Ayar) -> None:
     a = aktif(ayar)
+    for k in kayitlar(ayar)[:20]:
+        o = islem(k)
+        if o:
+            print(f"İşleniyor: {os.path.basename(k)} · {o.get('asama')}")
     if not a:
         print("Süren kayıt yok.")
         return
@@ -182,8 +270,9 @@ def isaret(ayar: Ayar, metin: str) -> None:
     if not a:
         raise SystemExit("Süren kayıt yok.")
     k = a["klasor"]
-    t0 = oku_json(os.path.join(k, "kayit.json"))["baslangic"]
-    t = time.time() - t0
+    # Kaydedicinin kendi süresi + o yazımdan bu yana geçen: saat değişse de işaret doğru ana düşer.
+    dj = os.path.join(k, "durum.json")
+    t = oku_json(dj)["t"] + min(5.0, max(0.0, time.time() - os.path.getmtime(dj)))
     with open(os.path.join(k, "isaretler.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps({"t": round(t, 1), "metin": metin or "önemli"}, ensure_ascii=False) + "\n")
     print(f"⭐ işaret {kisa_sure(t)}: {metin or 'önemli'}")
@@ -194,6 +283,16 @@ def kayitlar(ayar: Ayar) -> list[str]:
         return []
     return sorted((os.path.join(ayar.kayitlar, d) for d in os.listdir(ayar.kayitlar)
                    if os.path.exists(os.path.join(ayar.kayitlar, d, "kayit.json"))), reverse=True)
+
+
+def islenmemisler(ayar: Ayar) -> list[str]:
+    """Bitmiş ama dökümü çıkmamış kayıtlar, eskiden yeniye."""
+    a = aktif(ayar)
+    suren = a["klasor"] if a else None
+    return [k for k in reversed(kayitlar(ayar))
+            if k != suren and not os.path.exists(os.path.join(k, "dokum.md")) and not islem(k)
+            and (os.path.isdir(os.path.join(k, "ses")) or any(
+                f.endswith((".wav", ".flac")) for f in os.listdir(k)))]
 
 
 def sec(ayar: Ayar, klasor: str | None) -> str:

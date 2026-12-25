@@ -98,7 +98,8 @@ def _vad() -> tuple[bool, dict]:
     return True, (json.loads(o) if o else VAD)
 
 
-def dok(model, ses: np.ndarray, dil: str | None, istem: tuple[str | None, str | None] = (None, None)) -> list[Kelime]:
+def dok(model, ses: np.ndarray, dil: str | None, istem: tuple[str | None, str | None] = (None, None),
+        ilerleme=None) -> list[Kelime]:
     """Kanalı tek seferde döker; kelime zaman damgalarıyla. Şüpheli segmentler atılır."""
     vad_acik, vad_ayar = _vad()
     segs, bilgi = model.transcribe(
@@ -110,6 +111,8 @@ def dok(model, ses: np.ndarray, dil: str | None, istem: tuple[str | None, str | 
     kelimeler: list[Kelime] = []
     atilan = 0
     for s in segs:
+        if ilerleme:
+            ilerleme(float(s.end) * SR / max(1, len(ses)))
         if segment_supheli_mi(s.no_speech_prob, s.avg_logprob, s.compression_ratio):
             atilan += 1
             continue

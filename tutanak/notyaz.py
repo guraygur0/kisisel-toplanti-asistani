@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 
 from .ayar import Ayar, oku_json, yaz_json
 
@@ -56,6 +57,14 @@ def _baglam(klasor: str, ayar: Ayar) -> tuple[str, dict]:
         ek.append("Kullanıcının bildirdiği katılımcılar: " + ", ".join(bilgi["katilimcilar"]) + ".")
     if bilgi.get("ad"):
         ek.append("Toplantının adı/konusu: " + bilgi["ad"] + ".")
+    from . import gorevler, kontrol
+    onceki = gorevler.onceki_toplanti(klasor, ayar, kontrol.kayitlar(ayar))
+    if onceki and onceki[1]:
+        ek.append(f"\nBu, aynı adlı bir toplantının devamı. Önceki toplantıdan ({onceki[0]}) açık kalan görevler:\n" +
+                  "\n".join(f"- {g['kim'] + ': ' if g['kim'] else ''}{g['ne']}" +
+                            (f" (son tarih {g['tarih']})" if g["tarih"] else "") for g in onceki[1]) +
+                  "\nÖzet'ten hemen sonra `## Geçen toplantıdan` bölümü aç: her biri için bu toplantıda ne dendiğini "
+                  "yaz (bitti / sürüyor / konuşulmadı). Onay kutusu kullanma; bunları Görevler'de yineleme.")
     yonerge = YONERGE.format(ben=ayar.ben_adi, tarih=tarih, ek="\n".join(ek))
     return yonerge + "\n\n---\n\n" + dokum, bilgi
 
@@ -116,28 +125,43 @@ def claude_bul(ayar: Ayar | None = None) -> str | None:
     return None
 
 
-def claude_cli(istem: str, klasor: str, model: str, ayar: Ayar | None = None) -> str:
+def _cli(istem: str, model: str, ayar: Ayar | None, klasor: str | None) -> str:
+    """`klasor` verilirse yalnız oradaki dosyaları okuyabilir; verilmezse hiç aracı yoktur."""
     exe = claude_bul(ayar)
     if not exe:
         raise RuntimeError("Çalışan bir `claude` (Claude Code CLI) bulunamadı. Ayarda claude_yolu ver "
                            "ya da not_motoru = \"api\" kullan.")
-    ek = ("\n\nKare dosyaları bu klasörde: " + klasor.replace("\\", "/") +
-          "/kareler/ — gerekenleri Read aracıyla aç (hepsini değil; slayt/ekran paylaşımı geçen yerler).")
     # Kullanıcının kendi kancaları/CLAUDE.md'si nota karışmasın; tek araç Read; döküm oturum kaydına yazılmasın.
-    p = subprocess.run([exe, "-p", "--model", model, "--effort", "medium", "--tools", "Read",
-                        "--allowedTools", "Read", "--add-dir", klasor, "--setting-sources", "",
-                        "--no-session-persistence", "--output-format", "text"], input=istem + ek, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", timeout=1800, cwd=klasor,
+    arac = ["--tools", "Read", "--allowedTools", "Read", "--add-dir", klasor] if klasor else ["--tools", ""]
+    p = subprocess.run([exe, "-p", "--model", model, "--effort", "medium", *arac, "--setting-sources", "",
+                        "--no-session-persistence", "--output-format", "text"], input=istem,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800,
+                       cwd=klasor or tempfile.gettempdir(),
                        creationflags=0x08000000 if os.name == "nt" else 0)
     if p.returncode != 0 or not p.stdout.strip():
         raise RuntimeError(f"claude CLI başarısız (kod {p.returncode}): {(p.stderr or p.stdout)[-600:]}")
     return p.stdout.strip()
 
 
-def api(istem: str, klasor: str, model: str) -> str:
+def claude_cli(istem: str, klasor: str, model: str, ayar: Ayar | None = None) -> str:
+    ek = ("\n\nKare dosyaları bu klasörde: " + klasor.replace("\\", "/") +
+          "/kareler/ — gerekenleri Read aracıyla aç (hepsini değil; slayt/ekran paylaşımı geçen yerler).")
+    return _cli(istem + ek, model, ayar, klasor)
+
+
+def metin_iste(istem: str, motor: str, model: str, ayar: Ayar | None = None) -> str:
+    """Kayıt klasörü ve kare olmadan düz istek (soru yanıtlama)."""
+    if motor == "claude-cli":
+        return _cli(istem, model, ayar, None)
+    if motor == "api":
+        return api(istem, None, model)
+    raise SystemExit(f"Bilinmeyen not motoru: {motor} (claude-cli | api)")
+
+
+def api(istem: str, klasor: str | None, model: str) -> str:
     import anthropic
     icerik = []
-    for f in _secili_kareler(klasor):
+    for f in _secili_kareler(klasor) if klasor else ():
         veri = base64.standard_b64encode(open(os.path.join(klasor, f), "rb").read()).decode()
         icerik.append({"type": "text", "text": f"Ekran karesi: {f}"})
         icerik.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": veri}})
@@ -186,19 +210,29 @@ def tirnak(t: str) -> str:
 
 
 def yaz(klasor: str, ayar: Ayar, motor: str | None = None, model: str | None = None,
-        obsidian: bool = True) -> dict:
+        obsidian: bool = True, govde: str | None = None) -> dict:
+    """`govde` verilirse model çağrılmaz: hazır not metni (ör. Claude Code'un yazdığı) yerine konur."""
     if not os.path.exists(os.path.join(klasor, "dokum.md")):
         raise SystemExit("Önce işle: tutanak isle")
     motor = motor or ayar.not_motoru
     model = model or ayar.claude_model
-    istem, bilgi = _baglam(klasor, ayar)
-    print(f"not yazılıyor: {motor} · {model} …", flush=True)
-    if motor == "claude-cli":
-        govde = claude_cli(istem, klasor, model, ayar)
-    elif motor == "api":
-        govde = api(istem, klasor, model)
+    if govde is None:
+        from .kontrol import Kilit
+        with Kilit(klasor) as kilit:
+            kilit.asama("not yazılıyor")
+            istem, bilgi = _baglam(klasor, ayar)
+            print(f"not yazılıyor: {motor} · {model} …", flush=True)
+            if motor == "claude-cli":
+                govde = claude_cli(istem, klasor, model, ayar)
+            elif motor == "api":
+                govde = api(istem, klasor, model)
+            else:
+                raise SystemExit(f"Bilinmeyen not motoru: {motor} (claude-cli | api)")
     else:
-        raise SystemExit(f"Bilinmeyen not motoru: {motor} (claude-cli | api)")
+        bilgi = oku_json(os.path.join(klasor, "kayit.json"))
+        govde = re.sub(r"\A\ufeff?---\n.*?\n---\n", "", govde, flags=re.S)  # kendi başlığını biz yazarız
+    if not govde.strip():
+        raise SystemExit("Not boş; yazılmadı.")
 
     bas = dt.datetime.fromtimestamp(bilgi["baslangic"])
     ad = bilgi.get("ad") or os.path.basename(klasor)

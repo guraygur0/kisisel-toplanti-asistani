@@ -45,6 +45,8 @@ Ses profili kayıtlı kişiler adıyla gelir; diğerleri `K0`, `K1`…
 
 Tercihen kendin yaz (Claude Code içindeysen ek bir çağrı gerekmez):
 
+0. `tutanak gorevler` ile aynı adlı önceki toplantıdan açık kalanlara bak; varsa nota `## Geçen toplantıdan`
+   bölümü aç (bitti / sürüyor / konuşulmadı; onay kutusu kullanma).
 1. `dokum.md`'yi baştan sona oku. Başındaki konuşma süresi tablosuna ve `>` uyarılarına bak.
 2. Kareleri seç ve aç: slayt/ekran paylaşımı geçen yerler, ⭐ işaretlerin yakını. Hepsini açma.
 3. `K0/K1…` etiketlerini hitaplardan ("Ayşe, sen…"), karelerden ve kullanıcının söylediğinden eşleştir.
@@ -52,9 +54,9 @@ Tercihen kendin yaz (Claude Code içindeysen ek bir çağrı gerekmez):
 4. Bölümler: Katılanlar · Özet (3–6 madde) · Kararlar · Görevler (`- [ ] Kim: ne 📅 YYYY-AA-GG`) ·
    Açık sorular · İşaretlenen anlar · Ayrıntı (`[SS:DD]` damgalı) · Ekrandan notlar.
    Söyleneni çıkarımdan ayır; belirsize "(dökümde belirsiz)" yaz. Uydurma.
-5. Yer: `tutanak ayar` çıktısında `obsidian_klasor` doluysa sormadan oraya, ayrıca kayıt klasörüne `not.md`.
-   Boşsa yalnız kayıt klasörüne.
-   Ad: `Toplantı YYYY-AA-GG - <konu>.md`. Var olan notun üstüne yazma.
+5. Notu (başlıksız, `## Katılanlar`dan başlayarak) geçici bir dosyaya yaz ve kaydettir:
+   `tutanak not "<kayıt>" --govde <dosya>`. Frontmatter'ı, `not.md`'yi, ayarlıysa Obsidian kopyasını ve
+   oynatıcıyı komut halleder; var olan notun üstüne yazmaz. Obsidian'a elle dosya koyma, yoksa görev listesi bulamaz.
 
 Kullanıcı ayrı bir süreçte istiyorsa: `tutanak not` (Claude Code CLI ya da API ile `not.md` + ayarlıysa Obsidian).
 
@@ -79,7 +81,15 @@ tutanak ara bütçe [--kim Cengiz]
 
 Sonuç: toplantı + zaman + konuşmacı + cümle. Bağlam için ilgili `dokum.md`'yi aç.
 
+Yorum isteyen sorularda ("ne karar verdik, neden?") ilgili dökümleri kendin oku; kullanıcı terminalde sormak
+isterse: `tutanak sor "<soru>"`. "Üstümde ne var?" → `tutanak gorevler [--kim Ad]`; "şunu bitirdim" →
+`tutanak gorevler --bitti "<metin>"`.
+
 ## Diğer
+
+- `tutanak panel` tıklanan kontrol penceresi (`--kisayol` masaüstüne koyar)
+- `tutanak duzelt "yanlış=doğru"` bir terim hep yanlış yazılıyorsa; kullanıcı düzeltince öner
+- `tutanak isle --hepsi --not` yarım kalan işlemeler
 
 - `tutanak liste` kayıtlar · `tutanak goster` oynatıcıyı aç · `tutanak doktor` kurulum denetimi
 - `tutanak nobet` toplantı uygulaması mikrofonu açınca bildirim (`--otomatik` ile kayıt kendiliğinden)

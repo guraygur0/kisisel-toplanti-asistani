@@ -5,12 +5,14 @@ import json
 import os
 import time
 
+from . import duzelt
 from . import ses as S
 from .ayar import Ayar, log, oku_json, yaz_json
 from .birlestir import (Parca, etiketleri_uygula, ifadelere_bol, kelimelere_konusmaci, konusma_istatistigi,
                         enerji_yankisi, etkinlik, kelime_seviyeleri, sinirlari_duzelt, temizle_ifadeler, yanki_kelimelerini_at, yankiyi_ayikla)
 from .cikti import hepsini_yaz, kisa_sure
-from .kontrol import canli
+from .kontrol import Kilit, ayni_surec
+from .temizle import ipucu_yankisi_mi
 
 
 def _log(m: str) -> None:
@@ -42,8 +44,36 @@ def isaretler(klasor: str) -> list[tuple[float, str]]:
     return sorted(sonuc)
 
 
+def elle_adlar(klasor: str, merkezler: dict[str, list]) -> dict[str, str]:
+    """Önceki işlemede kullanıcının verdiği adları yeni kümelere taşır.
+
+    Yeniden ayrımda K0/K1 numaraları değişebilir; bu yüzden numara değil, kümenin sesi eşlenir.
+    """
+    yol = os.path.join(klasor, "konusmacilar.json")
+    if not os.path.exists(yol):
+        return {}
+    from .kisiler import kosinus
+    eski = oku_json(yol)
+    adaylar = sorted(((kosinus(m, eski["merkezler"][k]), yk, ad)
+                      for k, ad in eski.get("elle", {}).items() if k in eski.get("merkezler", {})
+                      for yk, m in merkezler.items() if len(m) == len(eski["merkezler"][k])), reverse=True)
+    sonuc: dict[str, str] = {}
+    for skor, yk, ad in adaylar:
+        if skor >= 0.75 and yk not in sonuc:
+            sonuc[yk] = ad
+    return sonuc
+
+
 def isle(klasor: str, ayar: Ayar, kisi: int | None = None, model_adi: str | None = None,
          cihaz: str = "auto", ham_sil: bool = True) -> dict:
+    if not os.path.isdir(klasor):
+        raise SystemExit(f"Kayıt klasörü yok: {klasor}")
+    with Kilit(klasor) as kilit:
+        return _isle(klasor, ayar, kisi, model_adi, cihaz, ham_sil, kilit)
+
+
+def _isle(klasor: str, ayar: Ayar, kisi: int | None, model_adi: str | None, cihaz: str, ham_sil: bool,
+          kilit: Kilit) -> dict:
     t_bas = time.time()
     bilgi_yolu = os.path.join(klasor, "kayit.json")
     if not os.path.exists(bilgi_yolu):
@@ -51,7 +81,7 @@ def isle(klasor: str, ayar: Ayar, kisi: int | None = None, model_adi: str | None
     bilgi = oku_json(bilgi_yolu)
     bilgi.setdefault("ad", os.path.basename(klasor))
     if os.path.exists(os.path.join(klasor, "kayit.log")) and not os.path.exists(os.path.join(klasor, "BITTI")) \
-            and "baslangic" in bilgi and bilgi.get("pid") and canli(bilgi["pid"]):
+            and "baslangic" in bilgi and ayni_surec(bilgi.get("pid"), bilgi["baslangic"]):
         raise SystemExit("Bu kayıt hâlâ sürüyor. Önce: tutanak durdur")
     if not S.ffmpeg_var():
         raise SystemExit("ffmpeg bulunamadı. Kur: winget install Gyan.FFmpeg (sonra terminali yeniden aç)")
@@ -61,6 +91,7 @@ def isle(klasor: str, ayar: Ayar, kisi: int | None = None, model_adi: str | None
     notlar: list[str] = []
 
     # 1) Ses zaman çizgileri
+    kilit.asama("ses hazırlanıyor")
     liste = S.parcalar(klasor)
     sesler = {}
     for kanal in ("ben", "diger"):
@@ -104,7 +135,8 @@ def isle(klasor: str, ayar: Ayar, kisi: int | None = None, model_adi: str | None
     # 4) Mikrofon = kaydı alan kişi
     if "ben" in sesler and not S.sessiz_mi(sesler["ben"]):
         t = time.time()
-        ben_kel = motor.dok(whisper(), sesler["ben"], dil, istem)
+        kilit.asama("model yükleniyor")
+        ben_kel = motor.dok(whisper(), sesler["ben"], dil, istem, kilit.oran("mikrofon dökülüyor"))
         _log(f"mikrofon döküldü: {len(ben_kel)} kelime · {time.time() - t:.0f} sn")
     elif "ben" in sesler:
         notlar.append("Mikrofon kanalı sessiz: mikrofon kapalı ya da yanlış cihaz seçilmiş olabilir.")
@@ -112,11 +144,13 @@ def isle(klasor: str, ayar: Ayar, kisi: int | None = None, model_adi: str | None
     # 5) Sistem sesi = diğerleri: tek seferde döküm + kelime → konuşmacı
     merkezler = {}
     eslesme = {}
+    elle: dict[str, str] = {}
     if diger_var:
         x = sesler["diger"]
         t = time.time()
-        diger_kel = motor.dok(whisper(), x, dil, istem)
+        diger_kel = motor.dok(whisper(), x, dil, istem, kilit.oran("karşı taraf dökülüyor"))
         _log(f"sistem sesi döküldü: {len(diger_kel)} kelime · {time.time() - t:.0f} sn")
+        kilit.asama("konuşmacılar ayrılıyor")
         try:
             parcalar = ayrim_isi.result()
         except Exception as e:  # döküm boşa gitmesin: konuşmacısız sürdür
@@ -163,6 +197,10 @@ def isle(klasor: str, ayar: Ayar, kisi: int | None = None, model_adi: str | None
                 etiketleri_uygula(diger_ifadeleri, eslesme)
         except Exception as e:
             _log(f"  ses profili adımı atlandı: {e}")
+        elle = elle_adlar(klasor, merkezler)
+        if elle:  # daha önce `adlandir` ile verilen adlar yeniden işlemede kaybolmasın
+            _log("  elle verilen adlar korundu: " + ", ".join(f"{k} → {ad}" for k, ad in sorted(elle.items())))
+            etiketleri_uygula(diger_ifadeleri, elle)
         if not kisi and konusmaci_sayisi > 1 and not katilimcilar:
             notlar.append("Konuşmacı sayısı verilmedi; ayrım otomatik. Biliniyorsa `--kisi N` ayrımı iyileştirir.")
 
@@ -187,8 +225,18 @@ def isle(klasor: str, ayar: Ayar, kisi: int | None = None, model_adi: str | None
         if atilan_kel > 30 or atilan > 3:
             notlar.append("Mikrofon karşı tarafı da duymuş; yankı ayıklandı. Bir dahakine kulaklık tak.")
 
+    kilit.asama("yazılıyor")
     ifadeler = sorted(ben_ifadeleri + diger_ifadeleri, key=lambda i: i.bas)
-    yaz_json(os.path.join(klasor, "konusmacilar.json"), {"merkezler": merkezler, "eslesme": eslesme}, ensure_ascii=False)
+    terimler = [*ayar.sozluk, *katilimcilar, ayar.ben_adi]
+    gercek = [i for i in ifadeler if not ipucu_yankisi_mi(i.metin, i.guven, terimler)]
+    if len(gercek) < len(ifadeler):
+        _log(f"uydurma: ipucundaki adları sayan {len(ifadeler) - len(gercek)} ifade atıldı")
+        ifadeler = gercek
+    n = duzelt.uygula(ifadeler, duzelt.oku(ayar.duzeltme_dosyasi))
+    if n:
+        _log(f"düzeltme sözlüğü: {n} yer düzeltildi")
+    yaz_json(os.path.join(klasor, "konusmacilar.json"),
+             {"merkezler": merkezler, "eslesme": eslesme, "elle": elle}, ensure_ascii=False)
     yollar = hepsini_yaz(klasor, ifadeler, kareler(klasor), isaretler(klasor), bilgi, notlar)
     try:
         S.karisim(klasor)
