@@ -1,5 +1,48 @@
 # Değişiklik günlüğü
 
+## 1.5.0 — 2026-12-27
+
+Yeni:
+
+- `tutanak aktar dosya`: telefon kaydı, indirilmiş toplantı ya da ders videosu da dökülür; videoda slaytlar kare olur
+- `baslat --yuz-yuze`: herkes aynı odadayken yalnız mikrofon kaydedilir, konuşmacılar ondan ayrılır
+- `--ders`: not, ders notu düzeninde (Konular, Kavramlar, Örnekler, Vurgulananlar, ödevler)
+- Panelden konuşanları adlandırma, önceki kayıtları açma, bir kayıt işlenirken yenisini başlatma
+
+Kayıt:
+
+- Tek bir ses yazma hatası (disk dolu) kaydediciyi sessizce öldürebiliyordu
+- Aynı anda iki kez başlatılırsa iki kaydedici birden çalışıyor, `durdur` yalnız birini kapatıyordu
+- Bozulmuş ya da silinmiş kaydı gösteren durum dosyası yeni kaydı kalıcı olarak engelliyordu
+- Bilgisayar kayıt sırasında saatlerce uyursa ses dosyası 4 GB'ı aşıp bozuluyordu
+- 5.1/7.1 ses çıkışı açılamıyordu (sahte sürücüyle denendi, gerçek 5.1 donanımla değil)
+- Aynı şablondaki slaytların yalnız ilki kaydediliyordu (6 slaydın 1'i → 6'sı); hareketli kameralar ise kare
+  yağdırıyordu (benzetimde 300 karenin 273'ü → 23'ü)
+- Nöbetçi, toplantı sürerken ölen ya da başlayamayan kaydı dakikada bir yeniden dener
+
+Güvenlik ve gizlilik:
+
+- Notu yazan Claude'a claude.ai bağlayıcıları (Drive, Takvim…) da açılıyordu; artık kapalı. Çağrı başına ~270 bin
+  jetonluk araç tanımı da gitti
+- Nottaki etkin içerik (dataviewjs, Templater, uzak resim, gömme) Obsidian'da çalışmaz hâle getirilir
+- `ffmpeg` ve `claude` çalışılan klasörden değil yalnız PATH'ten seçilir
+- `kisiler --sil` kişinin ses örneğini eski kayıtların içinden de siler
+- Konuşmacı ayrımı modelinin özeti denetlenir
+
+Not, görev ve arama:
+
+- Bitmeyen görev aynı adlı sonraki toplantının notuna taşınır; bitenler ve taşınanlar listede yinelenmez
+- Ertelenen iş görev olarak yazılmıyor
+- `gorevler --bitti` tarihten sonra yazı olan ya da `*` içeren satırda çalışmıyordu
+- `sor` Türkçe ekleri tanır (kitabı/kitap, rengi/renk, şehre/şehir): denenen 46 çiftin 20'si bulunamıyordu
+- 120 karakterden uzun adlı ikinci not sonsuz döngüye giriyordu
+- Claude yanıt vermezse süre sınırında gerçekten kapatılır
+
+Oynatıcı:
+
+- Uzağa atlayınca sayfa çalan satıra gider; elle kaydırınca geri çekmez ("Çalan yere dön" düğmesi)
+- Arama aksan ve büyük harf ayırmaz (butce, ISTANBUL); klavyeyle kullanılır; telefonda taşmaz; koyu tema düzeldi
+
 ## 1.4.0 — 2026-12-27
 
 Baştan sona denetim.

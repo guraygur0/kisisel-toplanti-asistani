@@ -9,7 +9,7 @@ import json
 import os
 
 import numpy as np
-from .ayar import oku_json
+from .ayar import oku_json, yaz_json
 
 
 def _birim(v) -> np.ndarray:
@@ -50,6 +50,23 @@ class Profiller:
 
     def sil(self, ad: str) -> bool:
         return self.veri.pop(ad, None) is not None
+
+    @staticmethod
+    def kayitlardan_sil(ad: str, kayitlar: list[str]) -> int:
+        """Kayıt klasörlerinde kalan ses gömmelerini de siler; döküm ve notlardaki ad değişmez."""
+        n = 0
+        for k in kayitlar:
+            yol = os.path.join(k, "konusmacilar.json")
+            if not os.path.exists(yol):
+                continue
+            veri, bulundu = oku_json(yol), False
+            adlar = {**veri.get("eslesme", {}), **veri.get("elle", {})}  # elle düzeltme tanımayı ezer
+            for kume in [x for x, y in adlar.items() if y == ad]:
+                bulundu |= veri.get("merkezler", {}).pop(kume, None) is not None
+            if bulundu:
+                yaz_json(yol, veri, ensure_ascii=False)
+                n += 1
+        return n
 
     def adlar(self) -> list[str]:
         return sorted(self.veri)

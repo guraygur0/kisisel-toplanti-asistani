@@ -1,6 +1,7 @@
 """Kayıt denetimi: başlat, durum, durdur, duraklat/devam, işaret."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -87,19 +88,12 @@ class Kilit:
         self.son = ""
 
     def __enter__(self) -> "Kilit":
-        o = islem(self.klasor)
-        if o:
-            raise SystemExit(f"Bu kayıt şu an zaten işleniyor ({o.get('asama') or 'başlıyor'}): "
-                             f"{os.path.basename(self.klasor)}")
-        try:
-            os.remove(self.yol)  # ölü kilit
-        except FileNotFoundError:
-            pass
-        try:
-            os.close(os.open(self.yol, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-        except FileExistsError:
-            raise SystemExit("Bu kayıt şu an zaten işleniyor: " + os.path.basename(self.klasor)) from None
-        self.asama("başlıyor")
+        with tek_basina(self.yol + ".kapi"):  # denetle + yaz bölünmesin
+            o = islem(self.klasor)
+            if o:
+                raise SystemExit(f"Bu kayıt şu an zaten işleniyor ({o.get('asama') or 'başlıyor'}): "
+                                 f"{os.path.basename(self.klasor)}")
+            self.asama("başlıyor")
         return self
 
     def asama(self, metin: str) -> None:
@@ -123,19 +117,24 @@ class Kilit:
 
 def aktif(ayar: Ayar) -> dict | None:
     yol = aktif_yolu(ayar)
-    if not os.path.exists(yol):
+    try:
+        an = os.path.getmtime(yol)
+        a = oku_json(yol)
+        k = a["klasor"]
+    except FileNotFoundError:  # yok ya da başka süreç (panel, durdur) az önce kaldırdı
         return None
-    a = oku_json(yol)
-    k = a["klasor"]
-    if os.path.exists(os.path.join(k, "BITTI")):  # kaydedici kendi durmuş (süre sınırı, hata)
-        os.remove(yol)
+    except (ValueError, KeyError, TypeError):  # elektrik kesintisinde bozulmuş: her komutu kilitlemesin
+        _unut(ayar)
         return None
-    if not ayni_surec(a.get("pid"), os.path.getmtime(yol)):
+    if os.path.exists(os.path.join(k, "BITTI")) or not os.path.isdir(k):  # kendi durmuş ya da klasör silinmiş
+        _unut(ayar)
+        return None
+    if not ayni_surec(a.get("pid"), an):
         # Kaydedici çökmüş ya da bilgisayar kapanmış: ses parçaları diskte, kayıt kurtarılabilir.
         with open(os.path.join(k, "kayit.log"), "a", encoding="utf-8") as f:
             f.write(time.strftime("%H:%M:%S ") + "kaydedici beklenmedik biçimde durdu (süreç yok)\n")
         open(os.path.join(k, "BITTI"), "w").close()
-        os.remove(yol)
+        _unut(ayar)
         print(f"⚠ Önceki kayıt yarıda kesilmiş (kaydedici çalışmıyor): {os.path.basename(k)}\n"
               f"  Kaydedilen kısım korunuyor; işlemek için: tutanak isle \"{os.path.basename(k)}\"")
         return None
@@ -168,13 +167,47 @@ def yeni_klasor(kok: str, ad: str) -> str:
             n += 1
 
 
-def baslat(ayar: Ayar, ad: str, kisiler: list[str], kisi: int | None) -> str:
+@contextlib.contextmanager
+def tek_basina(yol: str):
+    """Süreçler arası kilit; süreç ölürse işletim sistemi bırakır, bayat kilit kalmaz."""
+    os.makedirs(os.path.dirname(yol), exist_ok=True)
+    with open(yol, "a+b") as f:
+        if os.name == "nt":
+            import msvcrt
+            for kalan in range(100, -1, -1):
+                try:
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    if not kalan:
+                        raise SystemExit("Başka bir tutanak komutu sürüyor; birazdan yeniden dene.") from None
+                    time.sleep(0.05)
+            try:
+                yield
+            finally:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX)
+            yield
+
+
+def baslat(ayar: Ayar, ad: str, kisiler: list[str], kisi: int | None, yuz_yuze: bool = False, tur: str = "") -> str:
+    ek = {**({"yuz_yuze": True} if yuz_yuze else {}), **({"tur": tur} if tur else {})}
+    with tek_basina(aktif_yolu(ayar) + ".kilit"):
+        klasor = _surec_ac(ayar, {"ad": ad, "katilimcilar": kisiler, "kisi": kisi, **ek})
+    return _acilisi_bekle(ayar, klasor)
+
+
+def _surec_ac(ayar: Ayar, bilgi: dict) -> str:
     a = aktif(ayar)
     if a:
         raise SystemExit(f"Süren kayıt var: {a['klasor']}\nÖnce: tutanak durdur")
-    klasor = yeni_klasor(ayar.kayitlar, time.strftime("%Y-%m-%d-%H%M-") + slug(ad))
+    klasor = yeni_klasor(ayar.kayitlar, time.strftime("%Y-%m-%d-%H%M-") + slug(bilgi["ad"]))
     os.makedirs(ayar.ev, exist_ok=True)
-    yaz_json(os.path.join(klasor, "kayit.json"), {"ad": ad, "katilimcilar": kisiler, "kisi": kisi}, ensure_ascii=False)
+    yaz_json(os.path.join(klasor, "kayit.json"), bilgi, ensure_ascii=False)
     py = sys.executable
     pyw = os.path.join(os.path.dirname(py), "pythonw.exe")
     if os.name == "nt" and os.path.exists(pyw):
@@ -186,6 +219,10 @@ def baslat(ayar: Ayar, ad: str, kisiler: list[str], kisi: int | None) -> str:
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     # Hemen kaydet: bu pencere açılışı beklerken kapanırsa kayıt sahipsiz ve görünmez sürmesin.
     yaz_json(aktif_yolu(ayar), {"klasor": klasor, "pid": p.pid}, ensure_ascii=False)
+    return klasor
+
+
+def _acilisi_bekle(ayar: Ayar, klasor: str) -> str:
     for _ in range(40):
         if os.path.exists(os.path.join(klasor, "durum.json")):
             break
@@ -198,13 +235,15 @@ def baslat(ayar: Ayar, ad: str, kisiler: list[str], kisi: int | None) -> str:
         raise SystemExit("Kaydedici 20 sn'de başlamadı; kayit.log: " + klasor)
     print("Kayıt başladı:", klasor)
     print(_log(klasor).strip())
-    acik = oku_json(os.path.join(klasor, "durum.json"))["kanallar"]
+    d = oku_json(os.path.join(klasor, "durum.json"))
+    beklenen = d.get("beklenen", ["diger", "ben"])
     for kanal, kim in (("diger", "Karşı tarafın sesi"), ("ben", "Mikrofonun")):
-        if kanal not in acik:
+        if kanal in beklenen and kanal not in d["kanallar"]:
             print(f"\n⚠ {kim} KAYDEDİLMİYOR (cihaz açılamadı). Araç 3 sn'de bir yeniden dener; "
                   "kontrol: tutanak durum")
-    print("\nHatırlatma: katılımcılara kayıt alındığını söyle (KVKK). Kulaklık takılı değilse mikrofon"
-          " karşı tarafı da duyar.")
+    print("\nHatırlatma: katılımcılara kayıt alındığını söyle (KVKK)." + (
+        " Kulaklık takılı değilse mikrofon karşı tarafı da duyar." if "diger" in beklenen else
+        " Yalnız mikrofon kaydediliyor; bilgisayarı konuşanlara yakın tut."))
     return klasor
 
 
@@ -232,6 +271,8 @@ def durum(ayar: Ayar) -> None:
     print(f"Süre: {kisa_sure(d['t'])} · kare: {d['kare']}" + (" · ⏸ DURAKLATILDI" if d.get("duraklatildi") else ""))
     for kanal, ad in (("diger", "karşı taraf"), ("ben", "mikrofon")):
         c = d["kanallar"].get(kanal)
+        if kanal not in d.get("beklenen", [kanal]):
+            continue
         if not c:
             print(f"  {ad:<12} ⚠ AÇIK DEĞİL")
             continue

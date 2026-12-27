@@ -30,14 +30,13 @@ Bugün: {bugun}.
 
 
 def kokler(soru: str) -> list[str]:
-    """Aranacak sözcük kökleri. Türkçe ekler sona gelir: uzun sözcük baştan kırpılıp önekle aranır."""
+    """Aranacak sözcükler; ekleri arama.govdeler ayırır."""
     sonuc = []
     for t in normal(soru).split():
         if t in BOS or len(t) < 2:
             continue
-        kok = t if len(t) <= 4 else t[:max(4, len(t) - 3)]
-        if kok not in sonuc:
-            sonuc.append(kok)
+        if t not in sonuc:
+            sonuc.append(t)
     return sonuc
 
 
@@ -88,10 +87,11 @@ def baglam(ayar: Ayar, soru: str, kayitlar: list[str], tek: str | None = None,
         if notu:
             bolum += "--- not ---\n" + notu + "\n"
         bolum += "--- döküm" + (" (ilgili yerler)" if n else "") + " ---\n" + govde
-        if len(bolum) > kalan:
+        sinir = kalan if n or len(sira) == 1 else kalan // 2  # uzun son toplantı eskilerin yerini kapmasın
+        if len(bolum) > sinir:
             if n:
-                break
-            bolum = bolum[:kalan] + "\n… (döküm uzun, kesildi)"
+                continue
+            bolum = bolum[:sinir] + "\n… (döküm uzun, kesildi)"
         bolumler.append(bolum)
         kalan -= len(bolum)
     return "\n".join(bolumler), len(bolumler)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import re
 import sqlite3
 import unicodedata
 
@@ -16,6 +17,28 @@ def sade(ad: str) -> str:
     return "".join(c for c in t if not unicodedata.combining(c))
 
 
+_EK = """larin lerin lari leri larda lerde lardan lerden lara lere lar ler nin nun in un i u a e yi yu ya ye yla yle
+la le da de ta te dan den tan ten daki deki taki teki im um imiz umuz miz muz si su sina sine sini sunu sinin sunun
+ni nu na ne nda nde ndan nden dir dur tir tur ki""".split()
+
+
+def govdeler(kelime: str) -> set[str]:
+    """Sözcüğün olası kökleri, karşılaştırma biçiminde: kitabı/kitap, rengi/renk, şehri/şehir, logları/log ortak kök verir."""
+    bekleyen, ham = [sade(kelime)], set()
+    while bekleyen:
+        k = bekleyen.pop()
+        if k in ham:
+            continue
+        ham.add(k)
+        for ek in _EK:
+            kok = k[:-len(ek)]
+            if k.endswith(ek) and (len(kok) >= 3 or len(kok) == 2 and (kok[-1] in "aeiou") == (ek[0] == "y")
+                                   and re.search("[aeiou]", kok)):
+                bekleyen.append(kok)
+    return {re.sub(r"(?<=[^aeiou])[iu](?=[^aeiou]$)", "", k[:-1] + {"b": "p", "d": "t", "g": "k"}.get(k[-1], k[-1]))
+            for k in ham if k}
+
+
 class Dizin:
     def __init__(self, kayitlar: str):
         os.makedirs(kayitlar, exist_ok=True)
@@ -26,6 +49,7 @@ class Dizin:
             CREATE VIRTUAL TABLE IF NOT EXISTS soz USING fts5(
                 arama, metin UNINDEXED, kim UNINDEXED, t UNINDEXED, klasor UNINDEXED,
                 tokenize='unicode61 remove_diacritics 2');
+            CREATE VIRTUAL TABLE IF NOT EXISTS sozcuk USING fts5vocab(soz, row);
         """)
 
     def guncelle(self, klasor: str) -> int:
@@ -61,10 +85,13 @@ class Dizin:
         return n
 
     def ilgili(self, kokler: list[str], sinir: int = 80) -> list[dict]:
-        """Köklerden herhangi birini içeren satırlar, en ilgiliden (bm25) başlayarak."""
+        """Sözcüklerden herhangi birini (hangi ekle olursa olsun) içeren satırlar, en ilgiliden (bm25) başlayarak."""
         if not kokler:
             return []
-        fts = " OR ".join(f'"{k}"*' for k in kokler)
+        aranan = set().union(*map(govdeler, kokler))
+        fts = " OR ".join(f'"{t}"' for (t,) in self.db.execute("SELECT term FROM sozcuk") if govdeler(t) & aranan)
+        if not fts:
+            return []
         return [{"t": t, "klasor": k} for t, k in self.db.execute(
             "SELECT t, klasor FROM soz WHERE soz MATCH ? ORDER BY bm25(soz) LIMIT ?", (fts, sinir))]
 

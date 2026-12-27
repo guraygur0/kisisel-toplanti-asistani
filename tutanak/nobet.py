@@ -12,6 +12,7 @@ import sys
 import time
 
 from .ayar import Ayar
+from .surec import sistem
 
 ANAHTAR = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
 
@@ -81,7 +82,7 @@ def bildir(baslik: str, metin: str) -> None:
           " [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("
           "'{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show($t)")
     try:
-        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], timeout=15,
+        subprocess.run([sistem("powershell"), "-NoProfile", "-NonInteractive", "-Command", ps], timeout=15,
                        env=dict(os.environ, TUTANAK_TOAST=xml), capture_output=True, creationflags=0x08000000)
     except Exception:
         pass
@@ -98,19 +99,28 @@ def calistir(ayar: Ayar, otomatik: bool, otomatik_isle: bool, aralik: float = 5.
     onceki = None
     bizim = None  # nöbetçinin başlattığı kaydın klasörü; elle başlatılan kayda dokunulmaz
     sessiz_sayac = 0
+    tekrar = 0.0  # nöbetçi bu toplantıda kayıt başlatmayı denediyse bir sonraki deneme anı
     while True:
         try:
             uyg = toplanti_uygulamasi(mikrofonu_kullananlar(), ayar.toplanti_uygulamalari)
         except Exception as e:
             print("nöbet: okunamadı:", e, flush=True)
-            uyg = None
-        suren = kontrol.aktif(ayar)
-        if uyg and not onceki:
+            uyg = onceki  # okuyamamak "toplantı bitti" demek değil
+        try:
+            suren = kontrol.aktif(ayar)
+        except Exception as e:  # nöbet tek hatada ölmesin
+            print("nöbet: kayıt durumu okunamadı:", e, flush=True)
+            time.sleep(aralik)
+            continue
+        # Kaydımız toplantı sürerken kendiliğinden öldüyse ya da hiç başlayamadıysa dakikada bir yeniden dene.
+        eksik = bool(otomatik and uyg and onceki and not suren and tekrar and time.monotonic() >= tekrar)
+        if uyg and (not onceki or eksik):
             if suren:
                 pass
             elif otomatik:
                 ad = os.path.splitext(uyg)[0]
                 try:
+                    tekrar = time.monotonic() + 60
                     bizim = kontrol.baslat(ayar, f"{ad}-toplantisi", [], None)
                     bildir("Tutanak: kayıt başladı", f"{uyg} mikrofonu açtı. Katılımcılara kayıt alındığını söyle.")
                 except (SystemExit, Exception) as e:  # nöbet tek hatada ölmesin
@@ -137,4 +147,6 @@ def calistir(ayar: Ayar, otomatik: bool, otomatik_isle: bool, aralik: float = 5.
                                  creationflags=0x08000000 if os.name == "nt" else 0)
         if uyg or sessiz_sayac * aralik >= 30:
             onceki = uyg
+            if not uyg:
+                tekrar = 0.0
         time.sleep(aralik)

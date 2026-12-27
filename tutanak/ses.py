@@ -5,22 +5,22 @@ Cengiz'in araç biçimindeki eski kayıtları da (kök klasörde diger.wav / ben
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import wave
 
 import numpy as np
 
 from . import wavfix
+from . import surec
 from .ayar import log, oku_jsonl
 
 SR = 16000
-FFMPEG = os.environ.get("TUTANAK_FFMPEG", "ffmpeg")
+FFMPEG = os.environ.get("TUTANAK_FFMPEG") or surec.bul("ffmpeg") or "ffmpeg"
 _PENCERESIZ = 0x08000000 if os.name == "nt" else 0
 
 
 def ffmpeg_var() -> bool:
-    return shutil.which(FFMPEG) is not None or os.path.exists(FFMPEG)
+    return surec.bul(FFMPEG) is not None
 
 
 def oku_16k(yol: str) -> np.ndarray:

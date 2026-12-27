@@ -20,6 +20,7 @@ GOMMELER = {
 }
 
 
+SEG_OZET = "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079"  # arşivdeki model.onnx
 # GitHub'ın yayımladığı SHA-256 özetleri: inen dosya tam ve değiştirilmemiş mi?
 OZET = {
     GOMMELER["wespeaker"]: "ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b",
@@ -32,6 +33,15 @@ def indir(url: str, hedef: str) -> None:
     gecici = hedef + ".part"
     print("indiriliyor:", url, flush=True)
     istek = urllib.request.Request(url, headers={"User-Agent": "tutanak"})
+    try:
+        _al(istek, gecici, ozet, url)
+    except OSError as e:  # URLError, zaman aşımı, kopan bağlantı
+        raise SystemExit(f"İndirilemedi ({getattr(e, 'reason', e)}). İnternet bağlantını denetleyip yeniden dene: "
+                         f"tutanak modeller\n  {url}") from None
+    os.replace(gecici, hedef)
+
+
+def _al(istek: urllib.request.Request, gecici: str, ozet, url: str) -> None:
     with urllib.request.urlopen(istek, timeout=60) as r, open(gecici, "wb") as f:
         toplam = int(r.headers.get("Content-Length") or 0)
         alinan = 0
@@ -48,7 +58,6 @@ def indir(url: str, hedef: str) -> None:
     if (toplam and alinan != toplam) or OZET.get(url, ozet.hexdigest()) != ozet.hexdigest():
         os.remove(gecici)
         raise SystemExit("İndirilen dosya eksik ya da bozuk; yeniden dene: " + url)
-    os.replace(gecici, hedef)
 
 
 def hepsi(modeller: str, whisper: list[str], gomme: str = "wespeaker") -> None:
@@ -61,6 +70,11 @@ def hepsi(modeller: str, whisper: list[str], gomme: str = "wespeaker") -> None:
         with tarfile.open(arsiv) as t:
             t.extractall(modeller, filter="data")
         os.remove(arsiv)
+        with open(os.path.join(seg, "model.onnx"), "rb") as f:
+            if hashlib.sha256(f.read()).hexdigest() != SEG_OZET:
+                f.close()
+                os.remove(f.name)
+                raise SystemExit("Konuşmacı ayrımı modeli bozuk ya da değiştirilmiş; kullanılmadı: " + SEG)
     else:
         print("var: konuşmacı bölütleme (pyannote 3.0)")
     g = os.path.join(modeller, GOMME_DOSYA)
@@ -73,5 +87,9 @@ def hepsi(modeller: str, whisper: list[str], gomme: str = "wespeaker") -> None:
         if os.path.isdir(ad):
             continue
         print("whisper:", ad, "(önbellekte varsa inmez)", flush=True)
-        download_model(ad)
+        try:
+            download_model(ad)
+        except Exception as e:  # huggingface_hub ağ hatası türleri sürümden sürüme değişiyor
+            raise SystemExit(f"Whisper modeli ({ad}) indirilemedi: {str(e).strip()[:200]}\n"
+                             "İnternet bağlantını denetleyip yeniden dene: tutanak modeller") from None
     print("Modeller hazır:", modeller)

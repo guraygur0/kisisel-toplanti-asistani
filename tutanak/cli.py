@@ -2,6 +2,8 @@
 
   tutanak panel                           küçük pencere: tıklayarak kaydet, işaretle, bitir
   tutanak baslat "sprint planlama" --kisiler "Cengiz,Mert"
+  tutanak baslat "fizik" --yuz-yuze --ders   aynı odadakiler (yalnız mikrofon) · ders notu düzeni
+  tutanak aktar kayit.m4a                 hazır ses/video dosyasını dök ve notla
   tutanak durum | duraklat | devam | isaret "karar burada"
   tutanak durdur                          bitir + döküm + not (--isle: yalnız döküm, --yalniz: yalnız bitir)
   tutanak isle [kayıt] [--kisi N]        döküm: dokum.md/json/srt/vtt + izle.html
@@ -30,7 +32,18 @@ def _liste(s: str | None) -> list[str]:
 
 def k_baslat(a, ayar):
     from . import kontrol
-    kontrol.baslat(ayar, a.ad or " ".join(a.konu) or "toplanti", _liste(a.kisiler), a.kisi)
+    kontrol.baslat(ayar, a.ad or " ".join(a.konu) or "toplanti", _liste(a.kisiler), a.kisi, a.yuz_yuze,
+                   "ders" if a.ders else "")
+
+
+def k_aktar(a, ayar):
+    from .aktar import aktar
+    k = aktar(ayar, a.dosya, a.ad or "", _liste(a.kisiler), a.kisi, "ders" if a.ders else "", a.tarih or "")
+    if a.yalniz:
+        print(f"Dökmek için: tutanak isle \"{os.path.basename(k)}\" --not")
+        return
+    k_isle(argparse.Namespace(klasor=k, kisi=None, model=None, cpu=False, ham_sakla=False, not_=not a.isle,
+                              ac=False), ayar)
 
 
 def k_durdur(a, ayar):
@@ -90,6 +103,9 @@ def k_not(a, ayar):
         with open(a.govde, encoding="utf-8") as f:
             govde = f.read()
     k = kontrol.sec(ayar, a.klasor)
+    if a.ders:
+        yol = os.path.join(k, "kayit.json")
+        yaz_json(yol, {**oku_json(yol), "tur": "ders"}, ensure_ascii=False)
     notyaz.yaz(k, ayar, motor=a.motor, model=a.model, obsidian=not a.obsidian_yok, govde=govde)
     if os.path.exists(os.path.join(k, "dokum.json")):
         goster.olustur(k)
@@ -232,6 +248,10 @@ def k_kisiler(a, ayar):
     if a.sil:
         print("silindi" if pr.sil(a.sil) else "böyle bir profil yok", a.sil)
         pr.kaydet()
+        from . import kontrol
+        n = pr.kayitlardan_sil(a.sil, kontrol.kayitlar(ayar))
+        if n:
+            print(f"{n} kaydın içindeki ses gömmesi de silindi")
         return
     if not pr.veri:
         print("Henüz ses profili yok. Bir toplantıyı işledikten sonra: tutanak adlandir K0=Ad --ogret")
@@ -359,7 +379,20 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--ad", help="konu (eski biçim)")
     p.add_argument("--kisiler", help="katılımcı adları, virgülle (Whisper'a ipucu, nota bağlam)")
     p.add_argument("--kisi", type=int, help="karşı taraftaki konuşmacı sayısı (biliniyorsa)")
+    p.add_argument("--yuz-yuze", action="store_true", help="herkes aynı odada: yalnız mikrofon, konuşmacılar ondan ayrılır")
+    p.add_argument("--ders", action="store_true", help="not, ders notu düzeninde yazılsın")
     p.set_defaults(f=k_baslat)
+
+    p = alt.add_parser("aktar", help="hazır ses/video dosyasını dök ve notunu yaz")
+    p.add_argument("dosya", help="telefon kaydı, indirilmiş toplantı ya da ders videosu (dosyaya dokunulmaz)")
+    p.add_argument("--ad", help="konu (yoksa dosya adı)")
+    p.add_argument("--kisiler", help="konuşanların adları, virgülle")
+    p.add_argument("--kisi", type=int, help="konuşmacı sayısı (biliniyorsa)")
+    p.add_argument("--tarih", help="kaydın başladığı an, ör. \"2026-12-20 14:00\" (yoksa dosyanın tarihi)")
+    p.add_argument("--ders", action="store_true", help="not, ders notu düzeninde yazılsın")
+    p.add_argument("--isle", action="store_true", help="dök ama not yazma")
+    p.add_argument("--yalniz", action="store_true", help="yalnız içe al")
+    p.set_defaults(f=k_aktar)
 
     alt.add_parser("durum", help="süren kayıt: süre, ses seviyeleri, uyarılar").set_defaults(
         f=lambda a, y: __import__("tutanak.kontrol", fromlist=["x"]).durum(y))
@@ -393,6 +426,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--model")
     p.add_argument("--obsidian-yok", action="store_true")
     p.add_argument("--govde", metavar="DOSYA", help="modeli çağırma, bu dosyadaki hazır notu yerine koy")
+    p.add_argument("--ders", action="store_true", help="ders notu düzeninde yaz")
     p.set_defaults(f=k_not)
 
     p = alt.add_parser("panel", help="küçük kontrol penceresi")

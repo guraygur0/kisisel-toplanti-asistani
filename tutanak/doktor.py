@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import importlib.util
 import os
-import shutil
 import sys
 
+from . import surec
 from .ayar import Ayar, ayar_yolu
 
 
@@ -25,7 +25,7 @@ def calistir(ayar: Ayar, derin: bool = False) -> int:
         uyari=os.name != "nt")
     sat(os.path.exists(ayar_yolu()), "Ayar dosyası", ayar_yolu() if os.path.exists(ayar_yolu()) else
         "yok (varsayılanlar) — tutanak ayar --olustur", uyari=True)
-    sat(bool(shutil.which("ffmpeg")), "ffmpeg", shutil.which("ffmpeg") or "winget install Gyan.FFmpeg")
+    sat(bool(surec.bul("ffmpeg")), "ffmpeg", surec.bul("ffmpeg") or "winget install Gyan.FFmpeg")
     for paket, ad in (("numpy", "numpy"), ("PIL", "Pillow"), ("faster_whisper", "faster-whisper"),
                       ("sherpa_onnx", "sherpa-onnx"), ("pyaudiowpatch", "PyAudioWPatch")):
         sat(importlib.util.find_spec(paket) is not None, ad, "" if importlib.util.find_spec(paket) else "pip install -e .")

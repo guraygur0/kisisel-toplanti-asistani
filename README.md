@@ -34,7 +34,9 @@ hiçbir şey göndermemek için `not_motoru = "yok"`.
 | **Panel** | `tutanak panel`: küçük pencere; tıklayarak başlat, işaretle, duraklat, bitir. Ses düzeyleri ve uyarılar canlı. Ekran karelerinde görünmez. |
 | **Soru** | `tutanak sor "bütçeye ne karar verdik?"` — ilgili yerler yerelde bulunur, Claude toplantı ve dakika göstererek yanıtlar. |
 | **Görevler** | `tutanak gorevler`: bütün toplantılardan açık görevler. Obsidian'da işaretlediğin kutu burada da bitmiş sayılır. |
-| **Süreklilik** | Aynı adlı toplantının yeni notu, geçen seferden açık kalan görevleri tek tek izler (bitti / sürüyor / konuşulmadı). |
+| **Süreklilik** | Aynı adlı toplantının yeni notu, geçen seferden açık kalan görevleri tek tek izler (bitti / sürüyor / konuşulmadı); bitmeyenler yeni nota taşınır. |
+| **Hazır kayıt** | `tutanak aktar kayit.m4a`: telefon kaydı, indirilmiş toplantı, ders videosu. Videodaki slaytlar kare olarak çıkar; dosyaya dokunulmaz. |
+| **Yüz yüze · ders** | `--yuz-yuze`: herkes aynı odada, yalnız mikrofon. `--ders`: konu anlatımı, kavramlar, örnekler ve ödevlerle ders notu. |
 | **Nöbet** | `tutanak nobet`: Zoom/Teams/tarayıcı mikrofonu açınca bildirim; `--otomatik` ile kayıt kendiliğinden başlar/biter. |
 
 ## Cengiz'in aracına göre neler değişti
@@ -49,11 +51,11 @@ hiçbir şey göndermemek için `not_motoru = "yok"`.
 | Whisper uydurmaları | Tekrar uyarısı | "Altyazı M.K.", "İzlediğiniz için teşekkürler" vb. ayıklanır; tekrar döngüleri sıkıştırılır; şüpheli segment (sıkıştırma oranı, sessizlik olasılığı) atılır; ad/terim sözlüğü Whisper'a ipucu |
 | Çökme güvenliği | Tek WAV; süreç ölürse başlık bozuk | Ses 10 dk'lık parçalara bölünür; bozuk WAV başlığı onarılır |
 | Kulaklık takıp çıkarma | Kayıt eski cihazda kalır | Varsayılan cihaz değişince 3 sn içinde **yeni cihaza geçer**, zaman çizgisi korunur |
-| Ekran kareleri | Her değişimde kare | Aynı slayda geri dönüş **dHash** ile tanınır, tekrar kaydedilmez; çoklu monitör |
+| Ekran kareleri | Her değişimde kare | Aynı slayda geri dönüş tekrar kaydedilmez, aynı şablondaki farklı slaytlar ayrılır, hareketli kameralar kare yağdırmaz; çoklu monitör |
 | Kayıt sırasında | Süre, kare sayısı | Ses seviyeleri, "mikrofon 2 dk'dır sessiz" uyarısı, **duraklat/devam**, **⭐ işaret**, unutulan kayda süre sınırı |
 | Çıktı | `dokum.md` | `dokum.md/json/srt/vtt`, `izle.html`, konuşma süresi tablosu, `not.md`, `gorevler.json` |
 | Eski kayıtlar | — | Cengiz'in biçimindeki kayıtlar (`diger.wav`/`ben.wav`) da işlenir |
-| Test | — | 93 birim testi (CI: Windows + Ubuntu) + puanlayan değerlendirme düzeneği |
+| Test | — | 122 birim testi (CI: Windows + Ubuntu) + puanlayan değerlendirme düzeneği |
 
 ## Gereksinimler
 
@@ -88,6 +90,8 @@ Pencereyi kapatmak kaydı ya da işlemeyi durdurmaz.
 
 ```powershell
 tutanak baslat "sprint planlama" --kisiler "Cengiz,Mert"
+tutanak baslat "fizik" --yuz-yuze --ders   # aynı odada, ders notu düzeninde
+tutanak aktar "D:\Telefon\ses.m4a" --kisi 3   # hazır dosya: dök + not yaz
 tutanak durum                     # süre, ses seviyeleri, uyarılar
 tutanak isaret karar burada       # o ana ⭐
 tutanak duraklat ; tutanak devam
@@ -126,7 +130,7 @@ kaydedici ─┬─ loopback  → parça WAV'lar ─┐
 ## Ölçülen kalite
 
 [`degerlendirme/`](degerlendirme/) bilinen konuşmacılı sentetik toplantılar üretip hattı kelime düzeyinde
-puanlar. RTX 3070 Laptop, 20 mantıksal çekirdek (doğruluk 1.4'te de aynı; süreler 1.1):
+puanlar. RTX 3070 Laptop, 20 mantıksal çekirdek (doğruluk 1.5'te de aynı; süreler 1.1):
 
 | Senaryo | Ses | İşleme | Konuşmacı doğruluğu | WER* | Küme | Yankı / uydurma |
 |---|---|---|---|---|---|---|
@@ -218,6 +222,8 @@ tutanak ara budget      # search all meetings
 tutanak panel           # small control window
 tutanak sor "what did we decide about the budget?"   # ask, with cited answers
 tutanak gorevler        # open action items across meetings
+tutanak aktar call.mp4  # transcribe an existing audio/video file
+tutanak baslat "physics" --yuz-yuze --ders   # same room (mic only), lecture-style notes
 ```
 
 **Get consent before recording.** You are responsible for how you use this tool. License: MIT.

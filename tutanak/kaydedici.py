@@ -54,12 +54,16 @@ class Kayit:
         self.kimlik: dict[str, str | None] = {}  # akışlar açıldığındaki varsayılan aygıtlar
         self.son_kurulum = 0.0
         self.iletisim: str | None = None
+        self.kanallar = KANALLAR
 
     # ---- yardımcılar ----
     def yaz(self, m: str) -> None:
         with self._log_kilit:
-            self._log.write(time.strftime("%H:%M:%S ") + m + "\n")
-            self._log.flush()
+            try:
+                self._log.write(time.strftime("%H:%M:%S ") + m + "\n")
+                self._log.flush()
+            except (OSError, ValueError):  # disk dolu: günlük yazılamadı diye kayıt ölmesin
+                pass
 
     def sn(self) -> float:
         # Sayaç, duvar saati değil: kayıt sırasında Windows saati eşitlerse zaman çizgisi kaymasın.
@@ -71,6 +75,12 @@ class Kayit:
     def jsonl(self, ad: str, kayit: dict) -> None:
         with open(os.path.join(self.klasor, ad), "a", encoding="utf-8") as f:
             f.write(json.dumps(kayit, ensure_ascii=False) + "\n")
+
+    def duraklama_yaz(self, bas: float) -> None:
+        try:
+            self.jsonl("duraklamalar.jsonl", {"bas": bas, "son": self.sn()})
+        except OSError as e:  # disk dolu
+            self.yaz(f"duraklama yazılamadı: {e}")
 
     # ---- ses ----
     def _cihaz_bul(self, pa_mod, ornek, kanal: str) -> dict:
@@ -108,7 +118,7 @@ class Kayit:
 
     def kimlikler(self) -> dict:
         """Windows'un şu anki varsayılan aygıtları; sorulamayan kanal son bilinen değerinde kalır."""
-        return {k: (cihaz.varsayilan(k) or (self.kimlik.get(k), ""))[0] for k in KANALLAR}
+        return {k: (cihaz.varsayilan(k) or (self.kimlik.get(k), ""))[0] for k in self.kanallar}
 
     def yeniden_kur(self) -> None:
         """Bütün akışları kapatıp açar. PortAudio aygıt listesini ancak hiçbir akış açık değilken yeniler;
@@ -118,7 +128,7 @@ class Kayit:
         for iz in self.izler.values():
             iz.kapat()
         self.izler.clear()
-        for kanal in KANALLAR:
+        for kanal in self.kanallar:
             self.ses_ac(kanal)
 
     def cihaz_izleyici(self) -> None:
@@ -126,7 +136,7 @@ class Kayit:
         while not self.dur.wait(3.0):
             try:
                 yeni = self.kimlikler()
-                degisen = [k for k in KANALLAR if yeni[k] != self.kimlik.get(k)]
+                degisen = [k for k in self.kanallar if yeni[k] != self.kimlik.get(k)]
                 kopan = [k for k, iz in self.izler.items() if iz.olu()]
                 if degisen:
                     self.yaz("varsayılan ses aygıtı değişti (" + ", ".join(degisen) + "), geçiliyor")
@@ -135,7 +145,7 @@ class Kayit:
                     self.yaz(", ".join(kopan) + ": akış durdu, yeniden açılıyor")
                     self.yeniden_kur()
                 else:
-                    for kanal in KANALLAR:
+                    for kanal in self.kanallar:
                         iz = self.izler.get(kanal)
                         if iz is None or (kanal not in kopan and iz.sure() >= self.ayar.parca_dakika * 60):
                             self.ses_ac(kanal)
@@ -168,7 +178,7 @@ class Kayit:
     # ---- durum ----
     def durum_yaz(self) -> None:
         d = {"t": round(self.sn(), 1), "kare": self.kare_sayisi, "duraklatildi": self.duraklatildi(),
-             "iletisim": self.iletisim,
+             "iletisim": self.iletisim, "beklenen": list(self.kanallar),
              "kanallar": {k: iz.durum() for k, iz in list(self.izler.items())}}
         yaz_json(os.path.join(self.klasor, "durum.json"), d, ensure_ascii=False)
 
@@ -178,8 +188,10 @@ class Kayit:
         bilgi = oku_json(bilgi_yolu) if os.path.exists(bilgi_yolu) else {}
         bilgi.update({"baslangic": self.t0, "pid": os.getpid(), "surum": 2,
                       "ekran_araligi": self.ayar.ekran_araligi})
+        if bilgi.get("yuz_yuze"):  # herkes aynı odada: bilgisayarın kendi sesi kaydedilmez
+            self.kanallar = ("ben",)
         self.yeniden_kur()
-        self.iletisim = cihaz.ayri_iletisim_cikisi()
+        self.iletisim = None if bilgi.get("yuz_yuze") else cihaz.ayri_iletisim_cikisi()
         if self.iletisim:
             self.yaz(f"⚠ Windows'ta görüşmeler için ayrı bir çıkış seçili: {self.iletisim}. Toplantının sesi oradan "
                      "geliyorsa kaydedilmez; toplantı uygulamasında hoparlörü yukarıdaki aygıta getir.")
@@ -198,7 +210,7 @@ class Kayit:
             if d and duraklama_bas is None:
                 duraklama_bas = self.sn(); self.yaz("duraklatıldı")
             elif not d and duraklama_bas is not None:
-                self.jsonl("duraklamalar.jsonl", {"bas": duraklama_bas, "son": self.sn()})
+                self.duraklama_yaz(duraklama_bas)
                 duraklama_bas = None; self.yaz("devam")
             if self.sn() > sinir:
                 self.yaz(f"en fazla süre ({self.ayar.en_fazla_dakika:.0f} dk) doldu, kendiliğinden duruyor")
@@ -210,7 +222,7 @@ class Kayit:
             time.sleep(1.0)
 
         if duraklama_bas is not None:
-            self.jsonl("duraklamalar.jsonl", {"bas": duraklama_bas, "son": self.sn()})
+            self.duraklama_yaz(duraklama_bas)
         self.dur.set()
         izleyici.join(10)  # tam o sırada yeni akış açıyorsa açık kalmasın
         for iz in list(self.izler.values()):
@@ -246,7 +258,10 @@ class Iz:
         self.cihaz = cihaz
         self.sira = sira
         self.oran = int(cihaz["defaultSampleRate"])
-        self.kanal_sayisi = max(1, min(2, int(cihaz["maxInputChannels"])))
+        # WASAPI paylaşımlı kipte kanal sayısı aygıtınkiyle aynı olmalı (5.1/7.1 çıkışta 2 istemek açılmaz);
+        # dosyaya yine en çok iki kanal yazılır.
+        self.giris_kanal = max(1, int(cihaz["maxInputChannels"]))
+        self.kanal_sayisi = min(2, self.giris_kanal)
         self.bas = kayit.sn()  # zaman çizgisindeki başlangıç; akış gerçekten başlayınca kesinleşir
         self.basladi = False
         self.yazilan = 0
@@ -279,6 +294,10 @@ class Iz:
     def _doldur(self, gelecek: int = 0, son: float | None = None) -> None:
         beklenen = int(((self.k.sn() if son is None else son) - self.bas) * self.oran) - gelecek
         eksik = beklenen - self.yazilan
+        if eksik > (self.k.ayar.parca_dakika * 60 + 60) * self.oran:
+            # Bir parça bu kadar uzayamaz: bilgisayar uyudu. Doldurmak GB'larca sıfır yazar ve WAV'ın 4 GB
+            # sınırını aşar; parça burada biter, boşluğu zaman çizgisi zaten sessiz bırakır.
+            raise RuntimeError("uzun boşluk (uyku), yeni parçaya geçiliyor")
         if eksik > self.oran // 5:  # 200 ms'den büyük boşluk
             self.yazilan += eksik
             while eksik > 0:  # saniye saniye: uzun boşluk (uyku, duraklatma) belleği şişirmesin
@@ -287,8 +306,19 @@ class Iz:
                 eksik -= n
 
     def cb(self, veri, n, zaman, durum):
+        """Buradan istisna sızmamalı: PyAudio onu akışı açan iş parçacığına fırlatır ve ana döngüyü öldürür."""
+        try:
+            return self._cb(veri, n)
+        except Exception as e:
+            self.k.yaz(f"{self.kanal}: ses yazılamadı: {e}")
+            return (None, 1)  # paComplete: akış biter, izleyici yenisini açar
+
+    def _cb(self, veri, n):
         import pyaudiowpatch as pa
         self.son_veri = time.time()
+        if self.giris_kanal > 2:  # sol, sağ + konuşmanın çoğu kez geldiği orta hoparlör
+            c = np.frombuffer(veri, dtype=np.int16).reshape(-1, self.giris_kanal).astype(np.int32)
+            veri = np.clip(c[:, :2] + c[:, 2:3], -32768, 32767).astype(np.int16).tobytes()
         if self.k.duraklatildi():
             return (None, pa.paContinue)
         with self.kilit:
@@ -308,7 +338,7 @@ class Iz:
 
     def ac(self) -> None:
         import pyaudiowpatch as pa
-        self.s = self.ornek.open(format=pa.paInt16, channels=self.kanal_sayisi, rate=self.oran, input=True,
+        self.s = self.ornek.open(format=pa.paInt16, channels=self.giris_kanal, rate=self.oran, input=True,
                             input_device_index=self.cihaz["index"], frames_per_buffer=2048,
                             stream_callback=self.cb)
         self.s.start_stream()
@@ -339,7 +369,10 @@ class Iz:
         self._akisi_kapat()
         with self.kilit:
             self.kapali = True
-            self.w.close()
+            try:
+                self.w.close()
+            except Exception:  # disk dolu
+                pass
         try:
             os.remove(os.path.join(self.k.klasor, self.dosya))
         except OSError:
@@ -355,8 +388,12 @@ class Iz:
             try:
                 if not self.k.duraklatildi():
                     self._doldur(son=son)
-            finally:
+            except Exception as e:
+                self.k.yaz(f"{self.kanal}: parça sonu doldurulamadı: {e}")
+            try:
                 self.w.close()
+            except Exception as e:  # bir kanalın hatası ötekinin kapanışını engellemesin
+                self.k.yaz(f"{self.kanal}: parça kapatılamadı: {e}")
 
     def durum(self) -> dict:
         return {"cihaz": self.cihaz.get("name", ""), "seviye_db": round(self.seviye, 1),

@@ -13,6 +13,7 @@ import time
 
 from . import kontrol
 from .ayar import Ayar, oku_json, yukle
+from .surec import sistem
 from .cikti import kisa_sure
 
 GUNLUK = "islem.log"
@@ -20,33 +21,82 @@ GUNLUK = "islem.log"
 
 # ---------------- durum (pencereden bağımsız, test edilebilir) ----------------
 
-def durum_oku(ayar: Ayar, is_: "Isleme | None" = None) -> dict:
+def durum_oku(ayar: Ayar, is_: "Isleme | None" = None, secili: str | None = None) -> dict:
     """Pencerenin göstereceği her şey: {"hal": "kayit" | "isleniyor" | "bos", ...}."""
     a = kontrol.aktif(ayar)
-    if a and not (is_ and is_.suruyor()):
+    # Bitirilmekte olan kayıt da bir süre "aktif"tir; başka bir kayıt işlenirken süren kayıt ise öne geçer.
+    if a and not (is_ and is_.suruyor() and os.path.normcase(is_.klasor) == os.path.normcase(a["klasor"])):
         k = a["klasor"]
         try:
             d = oku_json(os.path.join(k, "durum.json"))
             yas = time.time() - os.path.getmtime(os.path.join(k, "durum.json"))
         except (OSError, ValueError):
-            return {"hal": "kayit", "klasor": k, "sure": "…", "uyarilar": [], "seviye": {}, "durakli": False}
+            return {"hal": "kayit", "klasor": k, "ad": _ad(k), "sure": "başlıyor…", "uyarilar": [], "seviye": {}, "durakli": False,
+                    "yuz_yuze": _yuz_yuze(k)}
         return {"hal": "kayit", "klasor": k, "ad": _ad(k), "sure": kisa_sure(d["t"]),
                 "durakli": bool(d.get("duraklatildi")), "uyarilar": uyarilar(d, yas),
+                "yuz_yuze": _yuz_yuze(k),
                 "seviye": {c: v["seviye_db"] for c, v in d["kanallar"].items()}}
     if is_ and is_.suruyor():
         o = kontrol.islem(is_.klasor)
         return {"hal": "isleniyor", "klasor": is_.klasor, "ad": _ad(is_.klasor),
-                "asama": o["asama"] if o else "bitiriliyor"}
+                "asama": o["asama"] if o else is_.ilk_asama}
     hepsi = kontrol.kayitlar(ayar)
     for k in hepsi[:20]:
         o = kontrol.islem(k)
         if o:
             return {"hal": "isleniyor", "klasor": k, "ad": _ad(k), "asama": o.get("asama", "")}
-    son = hepsi[0] if hepsi else None
+    son = secili if secili in hepsi else hepsi[0] if hepsi else None
     return {"hal": "bos", "klasor": son, "ad": _ad(son) if son else "",
             "dokum": bool(son and os.path.exists(os.path.join(son, "dokum.json"))),
             "not": bool(son and os.path.exists(os.path.join(son, "not.md"))),
-            "hata": is_.hata() if is_ else None}
+            "surum": _zaman(son),
+            "hata": is_.hata() if is_ else son_hata(son) if son else None}
+
+
+def son_hata(klasor: str) -> str | None:
+    """Pencere kapatılıp açılsa da yarım kalan işin sebebi görünsün: son işlemin günlüğünden."""
+    dokum = os.path.exists(os.path.join(klasor, "dokum.json"))
+    if dokum and os.path.exists(os.path.join(klasor, "not.md")):
+        return None
+    satirlar = _gunluk(os.path.join(klasor, GUNLUK))
+    if dokum:
+        satirlar = [s for s in satirlar if s.startswith("⚠ Döküm hazır ama")]
+    return "Son deneme tamamlanmadı: " + _onemli(satirlar) if satirlar else None
+
+
+def _gunluk(yol: str) -> list[str]:
+    try:
+        with open(yol, encoding="utf-8", errors="replace") as f:
+            return [s.strip() for s in f if s.strip()]
+    except OSError:
+        return []
+
+
+def _onemli(satirlar: list[str]) -> str:
+    return ([s for s in satirlar if s.startswith("⚠")] or satirlar)[-1][:220]
+
+
+def _zaman(klasor: str | None) -> float:
+    try:
+        return os.path.getmtime(os.path.join(klasor or "", "dokum.json"))
+    except OSError:
+        return 0.0
+
+
+def konusmacilar(klasor: str) -> list[dict]:
+    """Karşı taraftaki sesler, çok konuşandan aza: {"ham": "K0", "ad", "sure", "ornek": [(t, metin)…]}."""
+    sesler: dict[str, dict] = {}
+    for o in oku_json(os.path.join(klasor, "dokum.json"))["olaylar"]:
+        ham = o.get("ham", o.get("kim"))
+        if o["tur"] != "soz" or o.get("kanal") != "diger" or ham == "K?":
+            continue
+        s = sesler.setdefault(ham, {"ham": ham, "ad": o["kim"], "sure": 0.0, "ornek": []})
+        s["sure"] += o["son"] - o["bas"]
+        s["ornek"].append((o["t"], o["metin"]))
+    for s in sesler.values():  # tanımaya yarayan, uzun cümleler
+        s["ornek"] = sorted(sorted(s["ornek"], key=lambda x: -len(x[1]))[:2])
+    return sorted(sesler.values(), key=lambda s: -s["sure"])
 
 
 def _ad(klasor: str) -> str:
@@ -54,6 +104,13 @@ def _ad(klasor: str) -> str:
         return oku_json(os.path.join(klasor, "kayit.json")).get("ad") or os.path.basename(klasor)
     except (OSError, ValueError):
         return os.path.basename(klasor)
+
+
+def _yuz_yuze(klasor: str) -> bool:
+    try:
+        return bool(oku_json(os.path.join(klasor, "kayit.json")).get("yuz_yuze"))
+    except (OSError, ValueError):
+        return False
 
 
 def uyarilar(d: dict, yas: float) -> list[str]:
@@ -64,6 +121,8 @@ def uyarilar(d: dict, yas: float) -> list[str]:
     sonuc = []
     for kanal, ad in (("diger", "Karşı taraf"), ("ben", "Mikrofon")):
         c = d["kanallar"].get(kanal)
+        if kanal not in d.get("beklenen", [kanal]):
+            continue
         if not c:
             sonuc.append(f"{ad} KAYDEDİLMİYOR")
             continue
@@ -78,8 +137,8 @@ def uyarilar(d: dict, yas: float) -> list[str]:
 class Isleme:
     """`tutanak durdur` / `tutanak isle --not` komutunu pencereden bağımsız süreçte koşturur."""
 
-    def __init__(self, klasor: str, *arg: str):
-        self.klasor = klasor
+    def __init__(self, klasor: str, *arg: str, ilk_asama: str = "bitiriliyor"):
+        self.klasor, self.ilk_asama = klasor, ilk_asama
         self.gunluk = os.path.join(klasor, GUNLUK)
         kok = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         ortam = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1",
@@ -95,13 +154,7 @@ class Isleme:
     def hata(self) -> str | None:
         if self.p.poll() in (None, 0):
             return None
-        try:
-            with open(self.gunluk, encoding="utf-8", errors="replace") as f:
-                satirlar = [s.strip() for s in f if s.strip()]
-        except OSError:
-            satirlar = []
-        onemli = [s for s in satirlar if s.startswith("⚠")]
-        return (onemli or satirlar or [f"bilinmeyen hata (kod {self.p.returncode})"])[-1][:220]
+        return _onemli(_gunluk(self.gunluk) or [f"bilinmeyen hata (kod {self.p.returncode})"])
 
 
 def konsol_python() -> str:
@@ -109,6 +162,10 @@ def konsol_python() -> str:
     d, f = os.path.split(sys.executable)
     aday = os.path.join(d, "python.exe")
     return aday if f.lower() == "pythonw.exe" and os.path.exists(aday) else sys.executable
+
+
+def kirp(ad: str, n: int = 40) -> str:
+    return ad if len(ad) <= n else ad[:n - 1].rstrip() + "…"
 
 
 # ---------------- pencere ----------------
@@ -121,8 +178,12 @@ class Panel:
     def __init__(self, ayar: Ayar):
         import tkinter as tk
         self.tk, self.ayar, self.is_, self.mesgul, self.mesaj = tk, ayar, None, "", ""
-        self.hal = None
+        self.hal = self.hal_adi = None
+        self.taslak = ["", ""]  # yazılmış konu ve katılanlar: pencere hâl değiştirince silinmesin
+        self.secili = None  # "Öncekiler"den seçilen kayıt; None = en yeni
         w = self.w = tk.Tk()
+        self.yuz_yuze, self.ders = tk.BooleanVar(w, False), tk.BooleanVar(w, False)
+        self.en = round(345 * w.winfo_fpixels("1i") / 96)  # ekran ölçeği %150 iken yazı da 1,5 kat
         w.title("Toplantı Asistanı")
         w.configure(bg=R["z"], padx=16, pady=14)
         w.resizable(False, False)
@@ -130,12 +191,13 @@ class Panel:
         self.ust = tk.Label(w, bg=R["z"], fg=R["y"], font=("Segoe UI Semibold", 18), anchor="w")
         self.ust.pack(fill="x")
         self.alt = tk.Label(w, bg=R["z"], fg=R["s"], font=("Segoe UI", 10), anchor="w", justify="left",
-                            wraplength=330)
+                            wraplength=self.en)
         self.alt.pack(fill="x", pady=(0, 8))
-        self.govde = tk.Frame(w, bg=R["z"], width=330)
+        self.govde = tk.Frame(w, bg=R["z"], width=self.en)
         self.govde.pack(fill="x")
+        tk.Frame(w, bg=R["z"], width=self.en).pack()  # genişlik her hâlde aynı
         self.uyari = tk.Label(w, bg=R["z"], fg=R["sari"], font=("Segoe UI", 9), anchor="w", justify="left",
-                              wraplength=330)
+                              wraplength=self.en)
         self.uyari.pack(fill="x", pady=(8, 0))
         w.update_idletasks()
         gizle(w)
@@ -163,16 +225,28 @@ class Panel:
 
     def kur(self, hal: str, d: dict) -> None:
         """Yalnız hâl değişince pencerenin gövdesi yeniden kurulur (yazılan metin silinmesin)."""
+        if hal == "kayit":
+            self.taslak = ["", ""]
+        elif self.hal_adi in ("bos", "isleniyor"):
+            self.taslak = [self.konu.get(), self.kisiler.get()]
+        self.hal_adi = hal
         for c in self.govde.winfo_children():
             c.destroy()
         self.tk.Frame(self.govde, bg=R["z"], height=1).pack()  # boş çerçeve eski yüksekliğinde kalır
-        if hal == "bos":
+        if hal in ("bos", "isleniyor"):  # işleme sürerken de sıradaki toplantı kaydedilebilir
             self.konu = self.kutu(self.govde, "Toplantının konusu")
             self.kisiler = self.kutu(self.govde, "Katılanlar (isteğe bağlı, virgülle)")
+            self.konu.insert(0, self.taslak[0])
+            self.kisiler.insert(0, self.taslak[1])
             self.konu.bind("<Return>", lambda _: self.baslat())
+            s = self.satir()
+            for yazi, deger in (("Yüz yüze (yalnız mikrofon)", self.yuz_yuze), ("Ders", self.ders)):
+                self.tk.Checkbutton(s, text=yazi, variable=deger, bg=R["z"], fg=R["y"], selectcolor=R["k"],
+                                    activebackground=R["z"], activeforeground=R["y"],
+                                    font=("Segoe UI", 9)).pack(side="left", padx=(0, 10))
             self.dugme(self.satir(), "●  Kaydı başlat", self.baslat, "kirmizi", fill="x", expand=True, padx=0)
-            if d["klasor"]:
-                self.tk.Label(self.govde, text="Son: " + d["ad"][:44], bg=R["z"], fg=R["s"], anchor="w",
+            if hal == "bos" and d["klasor"]:
+                self.tk.Label(self.govde, text=("Seçilen: " if self.secili else "Son: ") + kirp(d["ad"]), bg=R["z"], fg=R["s"], anchor="w",
                               font=("Segoe UI", 9)).pack(fill="x", pady=(12, 0))
                 s = self.satir()
                 if d["dokum"]:
@@ -185,13 +259,23 @@ class Panel:
                     self.dugme(s, "Not yaz", lambda: self.isle("not", d["klasor"]))
                 else:
                     self.dugme(s, "Döküm + not çıkar", lambda: self.isle("isle", d["klasor"], "--not"))
+                self.oncekiler(s)
+                if d["dokum"]:
+                    try:
+                        sesler = konusmacilar(d["klasor"])
+                    except (OSError, ValueError, KeyError):
+                        sesler = []
+                    if sesler:
+                        adsiz = sum(x["ad"] == x["ham"] for x in sesler)
+                        self.dugme(self.satir(), f"Konuşanları adlandır ({adsiz} adsız)" if adsiz else "Adları düzelt",
+                                   lambda: self.adlandir(d["klasor"], sesler))
         elif hal == "kayit":
             self.cubuk = {}
-            for kanal, ad in (("diger", "Karşı taraf"), ("ben", "Mikrofon")):
+            for kanal, ad in (("diger", "Karşı taraf"), ("ben", "Mikrofon"))[bool(d.get("yuz_yuze")):]:
                 f = self.satir()
                 self.tk.Label(f, text=ad, width=11, anchor="w", bg=R["z"], fg=R["s"],
                               font=("Segoe UI", 9)).pack(side="left")
-                c = self.tk.Canvas(f, height=8, width=230, bg=R["k"], highlightthickness=0)
+                c = self.tk.Canvas(f, height=8, width=self.en * 2 // 3, bg=R["k"], highlightthickness=0)
                 c.pack(side="left")
                 self.cubuk[kanal] = (c, c.create_rectangle(0, 0, 0, 8, fill=R["yesil"], width=0))
             self.tk.Frame(self.govde, bg=R["z"], height=8).pack()
@@ -202,7 +286,20 @@ class Panel:
             self.durak = self.dugme(s, "Duraklat", self.duraklat)
             self.dugme(s, "■ Bitir ve not çıkar", self.bitir, "mavi", padx=0)
 
+    def oncekiler(self, ust):
+        hepsi = kontrol.kayitlar(self.ayar)[:15]
+        if len(hepsi) < 2:
+            return
+        m = self.tk.Menu(self.w, tearoff=0)
+        for k in hepsi:
+            m.add_command(label=f"{os.path.basename(k)[:10]}  {kirp(_ad(k))}", command=lambda k=k: self.sec(k))
+        b = self.dugme(ust, "Öncekiler ▾", None)
+        b.config(command=lambda: m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height()))
+
     # ---- eylemler ----
+    def sec(self, klasor):
+        self.secili, self.is_, self.mesaj = klasor, None, ""
+
     def arkada(self, ad: str, is_) -> None:
         """Pencere donmadan koştur; SystemExit dahil hatayı göster."""
         if self.mesgul:
@@ -221,13 +318,17 @@ class Panel:
     def baslat(self):
         konu = self.konu.get().strip() or "toplanti"
         kisiler = [x.strip() for x in self.kisiler.get().split(",") if x.strip()]
-        self.is_ = None
-        self.arkada("Kayıt başlatılıyor…", lambda: kontrol.baslat(self.ayar, konu, kisiler, None))
+        self.is_ = self.secili = None
+        yuz, tur = self.yuz_yuze.get(), "ders" if self.ders.get() else ""
+        self.arkada("Kayıt başlatılıyor…", lambda: kontrol.baslat(self.ayar, konu, kisiler, None, yuz, tur))
 
     def isaretle(self):
-        metin = self.metin.get().strip()
+        try:  # tek satırlık dosya eki; beklemeden sonucu doğru söyler
+            kontrol.isaret(self.ayar, self.metin.get().strip())
+        except (SystemExit, OSError, ValueError) as e:
+            self.mesaj = f"İşaretlenemedi: {e}"
+            return
         self.metin.delete(0, "end")
-        self.arkada("", lambda: kontrol.isaret(self.ayar, metin))
         self.mesaj = "⭐ işaretlendi"
         self.w.after(2000, lambda: setattr(self, "mesaj", "" if self.mesaj.startswith("⭐") else self.mesaj))
 
@@ -239,12 +340,51 @@ class Panel:
     def bitir(self):
         a = kontrol.aktif(self.ayar)
         if a:
-            self.mesaj = ""
+            self.mesaj, self.secili = "", None
             self.is_ = Isleme(a["klasor"], "durdur")
 
     def isle(self, komut, klasor, *ek):
         self.mesaj = ""
-        self.is_ = Isleme(klasor, komut, klasor, *ek)
+        self.is_ = Isleme(klasor, komut, klasor, *ek, ilk_asama="başlıyor")
+
+    def adlandir(self, klasor, sesler):
+        """K0, K1… kim? Söyledikleri cümlelerden tanı, adını yaz."""
+        tk = self.tk
+        p = tk.Toplevel(self.w, bg=R["z"], padx=16, pady=14)
+        p.title("Konuşanları adlandır")
+        p.resizable(False, False)
+        p.transient(self.w)
+        p.attributes("-topmost", True)
+        kutular = []
+        for x in sesler[:8]:
+            ornek = "\n".join(f"{kisa_sure(t)}  “{kirp(m, 95)}”" for t, m in x["ornek"])
+            e = self.kutu(p, f"{x['ham']} · {kisa_sure(x['sure'])} konuştu\n{ornek}")
+            e.insert(0, "" if x["ad"] == x["ham"] else x["ad"])
+            kutular.append((x, e))
+        for c in p.winfo_children():
+            if isinstance(c, tk.Label):
+                c.config(justify="left", wraplength=self.en)
+        ogret = tk.BooleanVar(p, False)
+        tk.Checkbutton(p, text="Seslerini de tanı: sonraki toplantılarda adıyla gelsinler", variable=ogret, bg=R["z"],
+                       fg=R["y"], selectcolor=R["k"], activebackground=R["z"], activeforeground=R["y"],
+                       font=("Segoe UI", 9), wraplength=self.en, justify="left").pack(anchor="w", pady=(0, 8))
+
+        def kaydet(_=None):
+            yeni = [f"{x['ham']}={ad}" for x, e in kutular if (ad := e.get().strip()) and (ad != x["ad"] or ogret.get())]
+            p.destroy()
+            if yeni:
+                self.is_ = Isleme(klasor, "adlandir", *yeni, "--klasor", klasor, *(["--ogret"] if ogret.get() else []),
+                                  ilk_asama="adlar yazılıyor")
+                self.mesaj = ("Adlar döküme yazılıyor. Toplantı notu eski adlarla kalır."
+                              if os.path.exists(os.path.join(klasor, "not.md")) else "")
+        self.dugme(p, "Kaydet", kaydet, "mavi")
+        self.dugme(p, "Vazgeç", p.destroy)
+        p.bind("<Return>", kaydet)
+        p.bind("<Escape>", lambda _: p.destroy())
+        kutular[0][1].focus_set()
+        p.update_idletasks()
+        gizle(p)
+        return p, kutular, ogret, kaydet
 
     def ac(self, klasor, ad):
         try:
@@ -261,13 +401,13 @@ class Panel:
     # ---- döngü ----
     def tik(self):
         try:
-            self.ciz(durum_oku(self.ayar, self.is_))
+            self.ciz(durum_oku(self.ayar, self.is_, self.secili))
         except Exception as e:  # tek okuma hatası pencereyi durdurmasın
             self.uyari.config(text=f"durum okunamadı: {e}")
         self.w.after(700, self.tik)
 
     def ciz(self, d: dict):
-        anahtar = (d["hal"], d["klasor"], d.get("dokum"), d.get("not")) if d["hal"] == "bos" else d["hal"]
+        anahtar = (d["hal"], d["klasor"], d.get("dokum"), d.get("not"), d.get("surum")) if d["hal"] == "bos" else d["hal"]
         if anahtar != self.hal:
             self.hal = anahtar
             self.kur(d["hal"], d)
@@ -278,10 +418,10 @@ class Panel:
             self.durak.config(text="Sürdür" if d["durakli"] else "Duraklat")
             for kanal, (c, r) in self.cubuk.items():
                 db = d["seviye"].get(kanal, -90) if not d["durakli"] else -90
-                c.coords(r, 0, 0, int(230 * max(0.0, min(1.0, (db + 60) / 50))), 8)
+                c.coords(r, 0, 0, int(self.en * 2 // 3 * max(0.0, min(1.0, (db + 60) / 50))), 8)
         elif d["hal"] == "isleniyor":
-            self.ust.config(text="Hazırlanıyor", fg=R["y"])
-            self.alt.config(text=f"{d['ad']}\n{d['asama']}\n\nBu pencereyi kapatabilirsin, işlem sürer.")
+            self.ust.config(text="Döküm hazırlanıyor", fg=R["y"])
+            self.alt.config(text=self.mesgul or f"{kirp(d['ad'])} · {d['asama']}\nPencereyi kapatabilir ya da yeni kayda başlayabilirsin.")
         else:
             self.ust.config(text="Hazır", fg=R["y"])
             self.alt.config(text=self.mesgul or "Kayda başlamadan önce katılımcılara haber ver (KVKK).")
@@ -328,7 +468,7 @@ def kisayol() -> str:
           "$k.Arguments='-m tutanak panel'; $k.WorkingDirectory=$env:TUTANAK_KOK;"
           "$k.IconLocation='%SystemRoot%\\System32\\mmres.dll,4'; $k.Save();"
           "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Write-Output $y")
-    p = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True,
+    p = subprocess.run([sistem("powershell"), "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True,
                        text=True, encoding="utf-8", errors="replace", timeout=60, creationflags=0x08000000,
                        env=dict(os.environ, TUTANAK_AD="Toplantı Asistanı", TUTANAK_KOK=kok,
                                 TUTANAK_PY=pyw if os.path.exists(pyw) else sys.executable))

@@ -212,7 +212,7 @@ class HazirNot(Ortam):
 
 class Sor(Ortam):
     def test_kokler(self):
-        self.assertEqual(sor.kokler("Bütçeyle ilgili ne karar verdik?")[0], "bütçe")
+        self.assertEqual(sor.kokler("Bütçeyle ilgili ne karar verdik?")[0], "bütçeyle")
         self.assertEqual(sor.kokler("ne dedi mi?"), [])
 
     def test_baglam_en_yeni_tam_digerleri_ilgili_yer(self):
@@ -232,12 +232,13 @@ class Sor(Ortam):
     def test_soru_aracsiz_gider(self):
         self.kayit("2026-3", "Son", 3, [("K0", "Ali", "selam")])
         with mock.patch.object(notyaz, "claude_bul", lambda a: "claude"), \
-                mock.patch.object(notyaz.subprocess, "run") as r:
+                mock.patch.object(notyaz.surec, "kostur") as r:
             r.return_value = mock.Mock(returncode=0, stdout="yanıt", stderr="")
             self.assertIn("yanıt", self.cli("sor", "ne", "dendi"))
         arg = r.call_args[0][0]
         self.assertEqual(arg[arg.index("--tools") + 1], "")
         self.assertNotIn("--add-dir", arg)
+        self.assertIn("--strict-mcp-config", arg)  # bağlayıcılar (Drive, Takvim…) dökümü okuyan modele açılmasın
 
 
 class PanelDurum(Ortam):
@@ -355,9 +356,10 @@ class Gizlilik(Ortam):
         for a, v in ek.items():
             setattr(self.ayar, a, v)
         with mock.patch.object(notyaz, "claude_bul", lambda a: "claude"), contextlib.redirect_stdout(io.StringIO()), \
-                mock.patch.object(notyaz.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="## Özet", stderr="")) as r:
+                mock.patch.object(notyaz.surec, "kostur", return_value=mock.Mock(returncode=0, stdout="## Özet", stderr="")) as r:
             notyaz.yaz(k, self.ayar)
-        return r.call_args[0][0], r.call_args[1]
+        arg, girdi, _, cwd = r.call_args[0]
+        return arg, {"input": girdi, "cwd": cwd}
 
     def test_not_yalniz_kayit_klasorunu_okur(self):
         arg, kw = self.cagri()

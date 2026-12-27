@@ -101,6 +101,10 @@ def _isle(klasor: str, ayar: Ayar, kisi: int | None, model_adi: str | None, ciha
             _log(f"{kanal}: ses yok")
     if not sesler:
         raise SystemExit("Hiç ses parçası bulunamadı.")
+    if bilgi.get("yuz_yuze") and "ben" in sesler:  # tek mikrofonda herkes var: konuşmacılar ondan ayrılır
+        sesler = {"diger": sesler["ben"]}
+    if "ben" not in sesler and S.sessiz_mi(sesler["diger"]):
+        notlar.append("Kayıt baştan sona sessiz: mikrofon kapalı ya da yanlış cihaz seçilmiş olabilir.")
 
     # 2) Modeller
     from . import motor

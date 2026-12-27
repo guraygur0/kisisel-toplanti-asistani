@@ -1,6 +1,6 @@
 ---
 name: tutanak
-description: Kullanıcının bilgisayarından katıldığı toplantıyı (Meet, Zoom, Teams, Discord, herhangi bir görüntülü görüşme) yerelde kaydeder, konuşmacı ayrımlı Türkçe döküm ve toplantı notu çıkarır, eski toplantılarda arar. "toplantıyı kaydet", "toplantıya giriyorum", "not al", "işaret koy", "toplantı bitti, notları çıkar", "geçen toplantıda X ne demişti" denince ya da /tutanak ile kullan.
+description: Kullanıcının bilgisayarından katıldığı toplantıyı (Meet, Zoom, Teams, Discord, herhangi bir görüntülü görüşme) yerelde kaydeder, konuşmacı ayrımlı Türkçe döküm ve toplantı notu çıkarır, eski toplantılarda arar. "toplantıyı kaydet", "toplantıya giriyorum", "not al", "işaret koy", "toplantı bitti, notları çıkar", "geçen toplantıda X ne demişti", "şu ses kaydını/ders videosunu dök" denince ya da /tutanak ile kullan.
 ---
 
 # Tutanak
@@ -20,6 +20,11 @@ tutanak baslat "<kısa konu>" --kisiler "Ad1,Ad2" [--kisi N]
 - Çıktıdaki iki cihaz satırını kontrol et: `diger` doğru çıkışta (kulaklık), `ben` mikrofonda olmalı. "açılamadı" ya da ⚠ KAYDEDİLMİYOR varsa hemen söyle.
 - Kullanıcıya tek satır hatırlat: katılımcılara kayıt alındığını söylemeli (KVKK). Kulaklık yoksa yankı olur
   (araç ayıklar, ama kulaklık daha iyi).
+
+- Herkes aynı odadaysa (yüz yüze toplantı, ders) `--yuz-yuze`: yalnız mikrofon kaydedilir, kullanıcı da K etiketi alır.
+- Ders ise `--ders`: not, ders notu düzeninde olur.
+
+Hazır ses/video dosyası: `tutanak aktar "<dosya>" [--ad "<konu>"] [--kisi N] [--ders] --isle`, sonra 3. adım.
 
 Toplantı sürerken bekleme döngüsü kurma. İstenirse:
 - `tutanak durum` → süre, iki kanalın ses seviyesi; bir kanal 2 dk'dır sessizse ⚠ uyarısı (mikrofon kapalı?).
@@ -46,7 +51,8 @@ Ses profili kayıtlı kişiler adıyla gelir; diğerleri `K0`, `K1`…
 Tercihen kendin yaz (Claude Code içindeysen ek bir çağrı gerekmez):
 
 0. `tutanak gorevler` ile aynı adlı önceki toplantıdan açık kalanlara bak; varsa nota `## Geçen toplantıdan`
-   bölümü aç (bitti / sürüyor / konuşulmadı; onay kutusu kullanma).
+   bölümü aç: `- Kim: iş → bitti` (ya da sürüyor / konuşulmadı; iş aynı sözlerle, onay kutusu yok). Bitmeyenleri aynı sözlerle Görevler'e de yaz,
+   yoksa bir sonraki toplantıya taşınmazlar.
 1. `dokum.md`'yi baştan sona oku. Başındaki konuşma süresi tablosuna ve `>` uyarılarına bak.
 2. Kareleri seç ve aç: slayt/ekran paylaşımı geçen yerler, ⭐ işaretlerin yakını. Hepsini açma.
 3. `K0/K1…` etiketlerini hitaplardan ("Ayşe, sen…"), karelerden ve kullanıcının söylediğinden eşleştir.
@@ -54,6 +60,8 @@ Tercihen kendin yaz (Claude Code içindeysen ek bir çağrı gerekmez):
 4. Bölümler: Katılanlar · Özet (3–6 madde) · Kararlar · Görevler (`- [ ] Kim: ne 📅 YYYY-AA-GG`) ·
    Açık sorular · İşaretlenen anlar · Ayrıntı (`[SS:DD]` damgalı) · Ekrandan notlar.
    Söyleneni çıkarımdan ayır; belirsize "(dökümde belirsiz)" yaz. Uydurma.
+   Ders kaydında (`kayit.json`'da `"tur": "ders"`) bölümler: Özet · Konular (asıl not, `###` başlıklar) · Kavramlar ·
+   Örnekler · Vurgulananlar · Görevler · Açık kalanlar. Yanlış duyulan terimi doğrusuyla yaz.
 5. Notu (başlıksız, `## Katılanlar`dan başlayarak) geçici bir dosyaya yaz ve kaydettir:
    `tutanak not "<kayıt>" --govde <dosya>`. Frontmatter'ı, `not.md`'yi, ayarlıysa Obsidian kopyasını ve
    oynatıcıyı komut halleder; var olan notun üstüne yazmaz. Obsidian'a elle dosya koyma, yoksa görev listesi bulamaz.

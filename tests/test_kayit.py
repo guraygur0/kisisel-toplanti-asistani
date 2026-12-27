@@ -229,7 +229,7 @@ class Komutlar(unittest.TestCase):
     def kos(self, *arg):
         cagri = []
         yama = [mock.patch.object(cli, "yukle", lambda: Ayar(not_motoru="claude-cli")),
-                mock.patch.object(kontrol, "baslat", lambda a, ad, ks, k: cagri.append(("baslat", ad, ks))),
+                mock.patch.object(kontrol, "baslat", lambda a, ad, ks, k, *ek: cagri.append(("baslat", ad, ks, *(x for x in ek if x)))),
                 mock.patch.object(kontrol, "durdur", lambda a: "K"),
                 mock.patch.object(cli, "k_isle", lambda a, y: cagri.append(("isle", a.not_)))]
         with contextlib.ExitStack() as s, contextlib.redirect_stdout(io.StringIO()):
@@ -243,6 +243,7 @@ class Komutlar(unittest.TestCase):
         self.assertEqual(self.kos("baslat", "HSD", "haftalık", "--kisiler", "A,B")[0], ("baslat", "HSD haftalık", ["A", "B"]))
         self.assertEqual(self.kos("baslat", "--ad", "eski")[0][1], "eski")
         self.assertEqual(self.kos("baslat")[0][1], "toplanti")
+        self.assertEqual(self.kos("baslat", "Fizik", "--yuz-yuze", "--ders")[0], ("baslat", "Fizik", [], True, "ders"))
 
     def test_durdur_varsayilan_not_yazar(self):
         self.assertEqual(self.kos("durdur"), [("isle", True)])

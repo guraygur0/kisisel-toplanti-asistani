@@ -22,7 +22,8 @@ def onar(yol: str) -> bool:
         data = struct.unpack("<I", bas[40:44])[0]
         blok = struct.unpack("<H", bas[32:34])[0] or 1
         dogru_data = (boy - 44) // blok * blok
-        if riff == boy - 8 and data == dogru_data:
+        dogru_data = min(dogru_data, (0xFFFFFFFF - 36) // blok * blok)  # WAV başlığı 4 GB'tan fazlasını gösteremez
+        if riff == 36 + dogru_data and data == dogru_data:
             return False
         f.seek(4)
         f.write(struct.pack("<I", 36 + dogru_data))

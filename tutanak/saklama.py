@@ -8,6 +8,8 @@ import os
 import subprocess
 import time
 
+from .surec import sistem
+
 AGIR = (".wav", ".flac", ".m4a")
 
 
@@ -35,5 +37,5 @@ def cope(yollar: list[str]) -> None:
     ps = ("Add-Type -AssemblyName Microsoft.VisualBasic; $env:TUTANAK_SIL -split \"`n\" | Where-Object { $_ } | "
           "ForEach-Object { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($_, 'OnlyErrorDialogs', 'SendToRecycleBin') }")
     for i in range(0, len(yollar), 200):
-        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], check=True,
+        subprocess.run([sistem("powershell"), "-NoProfile", "-NonInteractive", "-Command", ps], check=True,
                        env=dict(os.environ, TUTANAK_SIL="\n".join(yollar[i:i + 200])), creationflags=0x08000000)
