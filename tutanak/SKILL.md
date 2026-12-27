@@ -6,7 +6,7 @@ description: Kullanıcının bilgisayarından katıldığı toplantıyı (Meet, 
 # Tutanak
 
 Komut: `"{{PY}}" -m tutanak <komut>` (kaynak: `{{KOK}}`). Aşağıda `tutanak` diye kısaltıldı.
-Her şey yerelde: ses ve ekran bilgisayardan çıkmaz; not yazımı dışında ağ yok.
+Ses bilgisayardan çıkmaz. Not ve soru için döküm (notta ekran kareleri de) Claude'a gider; başka ağ yok.
 
 ## 1. Başlat
 

@@ -1,5 +1,7 @@
 name: test
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   test:
     strategy:
@@ -15,3 +17,9 @@ jobs:
       - run: pip install numpy pillow pyflakes
       - run: python -m pyflakes tutanak tests
       - run: python -m unittest discover -s tests -v
+      - name: Kurulan paket çalışıyor mu
+        run: |
+          pip install --no-deps .
+          cd ..
+          tutanak --surum
+          tutanak skill

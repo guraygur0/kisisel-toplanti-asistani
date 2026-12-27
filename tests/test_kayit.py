@@ -49,12 +49,14 @@ class SahteSurucu:
 
         class PyAudio:
             def __init__(self):
+                if not surucu.acik_ornek:  # gerçek PortAudio gibi: liste yalnız hiçbir örnek açık değilken yenilenir
+                    surucu.liste = dict(surucu.cihaz)
                 surucu.acik_ornek += 1
 
             def _bilgi(self, kanal):
-                if not surucu.cihaz[kanal]:
+                if not surucu.liste[kanal]:
                     raise OSError("cihaz yok")
-                return {"name": surucu.cihaz[kanal], "index": 0, "defaultSampleRate": 16000.0, "maxInputChannels": 1}
+                return {"name": surucu.liste[kanal], "index": surucu.liste[kanal], "defaultSampleRate": 16000.0, "maxInputChannels": 1}
 
             def get_default_wasapi_loopback(self):
                 return self._bilgi("diger")
@@ -62,8 +64,8 @@ class SahteSurucu:
             def get_default_input_device_info(self):
                 return self._bilgi("ben")
 
-            def open(self, stream_callback=None, **_):
-                if surucu.bozuk & set(surucu.cihaz.values()):
+            def open(self, stream_callback=None, input_device_index=None, **_):
+                if input_device_index in surucu.bozuk:
                     raise OSError("açılamıyor")
                 return SahteAkis(stream_callback)
 
@@ -79,7 +81,8 @@ class Kaydedici(unittest.TestCase):
         self.d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.d, True)
         for y in (mock.patch.dict(sys.modules, {"pyaudiowpatch": self.surucu}),
-                  mock.patch.object(kaydedici, "yukle", lambda: Ayar())):
+                  mock.patch.object(kaydedici, "yukle", lambda: Ayar()),
+                  mock.patch.object(kaydedici.cihaz, "varsayilan", lambda k: (self.surucu.cihaz[k],) * 2)):
             y.start()
             self.addCleanup(y.stop)
         self.k = kaydedici.Kayit(self.d)
@@ -103,10 +106,9 @@ class Kaydedici(unittest.TestCase):
             return [json.loads(s) for s in f]
 
     def test_kulaklik_takilinca_gecer(self):
-        self.k.ses_ac("diger")
+        self.k.yeniden_kur()
         self.ses_ver("diger", 5)
         self.surucu.cihaz["diger"] = "Kulaklık"
-        self.k.ses_ac("ben")
         self.izle()
         self.ses_ver("diger", 5)
         for iz in self.k.izler.values():
@@ -117,31 +119,48 @@ class Kaydedici(unittest.TestCase):
         self.assertEqual(ses.ham_uzunluk(self.d, p), 10 * 16000)
         self.assertEqual(self.surucu.acik_ornek, 0)  # sürücü örneği sızmaz
 
-    def test_acilamayan_cihaz_eskiyi_bozmaz_ve_yeniden_denenir(self):
-        self.k.ses_ac("diger")
+    def test_acilamayan_cihaz_digerini_bolmez_ve_yeniden_denenir(self):
+        self.k.yeniden_kur()
         self.ses_ver("diger", 2)
-        self.k.ses_ac("ben")
         self.surucu.cihaz["diger"] = "Bozuk"
         self.surucu.bozuk = {"Bozuk"}
         self.izle()
+        self.assertNotIn("diger", self.k.izler)
+        ben = self.k.izler["ben"]
         self.izle()
-        self.assertEqual(self.k.izler["diger"].cihaz["name"], "Hoparlör")
-        self.assertFalse(self.k.izler["diger"].kapali)
-        self.ses_ver("diger", 2)  # eski iz kayda devam ediyor
+        self.assertIs(self.k.izler["ben"], ben)  # her denemede sağlam kanal kapatılıp açılmıyor
         self.surucu.bozuk = set()
         self.izle()
-        self.ses_ver("diger", 1)
-        dosyalar = [x["dosya"] for x in self.parcalar() if x["kanal"] == "diger"]
-        self.assertEqual(len(dosyalar), 2)
-        self.assertEqual(len(set(dosyalar)), 2)  # aynı dosya iki kez listelenmez
+        self.assertEqual(self.k.izler["diger"].cihaz["name"], "Bozuk")
         for iz in self.k.izler.values():
             iz.kapat()
+        self.assertEqual(self.surucu.acik_ornek, 0)
         self.assertEqual(sorted(os.listdir(os.path.join(self.d, "ses"))),
                          sorted(os.path.basename(x["dosya"]) for x in self.parcalar()))
 
+    def test_kulaklik_cikarilinca_iki_kanal_da_geri_gelir(self):
+        self.surucu.cihaz = {"diger": "Kulaklık", "ben": "Kulaklık mikrofonu"}
+        self.k.yeniden_kur()
+        for iz in self.k.izler.values():
+            iz.s.acik = False
+        self.surucu.cihaz = {"diger": "Hoparlör", "ben": "Mikrofon"}
+        self.izle()
+        self.assertEqual({k: iz.cihaz["name"] for k, iz in self.k.izler.items()}, self.surucu.cihaz)
+        self.assertTrue(all(iz.s.is_active() for iz in self.k.izler.values()))
+        for iz in self.k.izler.values():
+            iz.kapat()
+
+    def test_surekli_kopan_aygit_saglam_kanali_surekli_bolmez(self):
+        self.k.yeniden_kur()
+        ben = self.k.izler["ben"]
+        self.an = 5
+        self.k.izler["diger"].s.acik = False
+        self.izle()
+        self.assertIs(self.k.izler["ben"], ben)
+
     def test_kopan_loopback_yeniden_acilir(self):
-        self.k.ses_ac("diger")
-        self.k.ses_ac("ben")
+        self.k.yeniden_kur()
+        self.an = 20
         self.k.izler["diger"].s.acik = False
         self.izle()
         self.assertTrue(self.k.izler["diger"].s.is_active())

@@ -19,6 +19,10 @@ ANAHTAR = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\Co
 def mikrofonu_kullananlar() -> list[str]:
     """Şu an mikrofonu açık tutan uygulamalar (yol ya da paket adı, küçük harf)."""
     import winreg
+    import ctypes
+    sayac = ctypes.windll.kernel32.GetTickCount64
+    sayac.restype = ctypes.c_ulonglong
+    acilis = time.time() - sayac() / 1000
     sonuc = []
 
     def tara(yol: str, onek: str = "") -> None:
@@ -40,7 +44,9 @@ def mikrofonu_kullananlar() -> list[str]:
                     with winreg.OpenKey(k, ad) as alt:
                         dur, _ = winreg.QueryValueEx(alt, "LastUsedTimeStop")
                         bas, _ = winreg.QueryValueEx(alt, "LastUsedTimeStart")
-                        if dur == 0 and bas:
+                        # Bilgisayar kapanınca bitiş yazılmaz ve uygulama hep "kullanıyor" görünür:
+                        # açılıştan önce başlamış kullanım bayattır.
+                        if dur == 0 and bas / 1e7 - 11644473600 > acilis - 60:
                             sonuc.append((onek + ad).replace("#", "\\").lower())
                 except OSError:
                     continue

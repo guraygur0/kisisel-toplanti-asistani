@@ -331,7 +331,7 @@ def k_skill(a, ayar):
     kok = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     hedef = os.path.join(os.path.expanduser("~"), ".claude", "skills", "tutanak")
     os.makedirs(hedef, exist_ok=True)
-    metin = open(os.path.join(kok, "skill", "SKILL.md"), encoding="utf-8").read()
+    metin = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "SKILL.md"), encoding="utf-8").read()
     metin = metin.replace("{{PY}}", sys.executable.replace("\\", "/")).replace("{{KOK}}", kok.replace("\\", "/"))
     with open(os.path.join(hedef, "SKILL.md"), "w", encoding="utf-8") as f:
         f.write(metin)

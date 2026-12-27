@@ -5,6 +5,7 @@ Konuşmacı ayrımı modelleri `modeller/` klasörüne; Whisper Hugging Face ön
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import tarfile
 import urllib.request
@@ -19,7 +20,15 @@ GOMMELER = {
 }
 
 
+# GitHub'ın yayımladığı SHA-256 özetleri: inen dosya tam ve değiştirilmemiş mi?
+OZET = {
+    GOMMELER["wespeaker"]: "ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b",
+    GOMMELER["3dspeaker"]: "f1ee61be04000b50392a63442e5dd9feaea7e81dddd494d3647cf1c3d88a1498",
+}
+
+
 def indir(url: str, hedef: str) -> None:
+    ozet = hashlib.sha256()
     gecici = hedef + ".part"
     print("indiriliyor:", url, flush=True)
     istek = urllib.request.Request(url, headers={"User-Agent": "tutanak"})
@@ -31,10 +40,14 @@ def indir(url: str, hedef: str) -> None:
             if not parca:
                 break
             f.write(parca)
+            ozet.update(parca)
             alinan += len(parca)
             if toplam:
                 print(f"\r  %{100 * alinan // toplam:3d}  {alinan >> 20}/{toplam >> 20} MB", end="", flush=True)
     print()
+    if (toplam and alinan != toplam) or OZET.get(url, ozet.hexdigest()) != ozet.hexdigest():
+        os.remove(gecici)
+        raise SystemExit("İndirilen dosya eksik ya da bozuk; yeniden dene: " + url)
     os.replace(gecici, hedef)
 
 

@@ -69,7 +69,9 @@ def uyarilar(d: dict, yas: float) -> list[str]:
             continue
         sessiz = d["t"] - (c["son_ses"] if c.get("son_ses") is not None else 0)
         if sessiz > 120:
-            sonuc.append(f"{ad}: {kisa_sure(sessiz)} süredir ses yok")
+            sonuc.append(f"{ad}: {kisa_sure(sessiz)} süredir ses yok" + (
+                f" (toplantının sesi {d['iletisim']} aygıtına gidiyor olabilir)"
+                if kanal == "diger" and d.get("iletisim") else ""))
     return sonuc
 
 

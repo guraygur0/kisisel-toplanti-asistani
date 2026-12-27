@@ -126,13 +126,17 @@ def claude_bul(ayar: Ayar | None = None) -> str | None:
 
 
 def _cli(istem: str, model: str, ayar: Ayar | None, klasor: str | None) -> str:
-    """`klasor` verilirse yalnız oradaki dosyaları okuyabilir; verilmezse hiç aracı yoktur."""
+    """`klasor` verilirse yalnız oradaki dosyaları okuyabilir; verilmezse hiç aracı yoktur.
+
+    Read'e toptan izin (--allowedTools Read) verilmez: dökümde ya da ekranda geçen bir "şu dosyayı oku" sözü
+    bilgisayardaki başka dosyaları nota taşıyabilirdi. İzinsiz Read yalnız çalışma klasöründe (cwd) çalışır.
+    """
     exe = claude_bul(ayar)
     if not exe:
         raise RuntimeError("Çalışan bir `claude` (Claude Code CLI) bulunamadı. Ayarda claude_yolu ver "
                            "ya da not_motoru = \"api\" kullan.")
     # Kullanıcının kendi kancaları/CLAUDE.md'si nota karışmasın; tek araç Read; döküm oturum kaydına yazılmasın.
-    arac = ["--tools", "Read", "--allowedTools", "Read", "--add-dir", klasor] if klasor else ["--tools", ""]
+    arac = ["--tools", "Read"] if klasor else ["--tools", ""]
     p = subprocess.run([exe, "-p", "--model", model, "--effort", "medium", *arac, "--setting-sources", "",
                         "--no-session-persistence", "--output-format", "text"], input=istem,
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800,
@@ -222,7 +226,10 @@ def yaz(klasor: str, ayar: Ayar, motor: str | None = None, model: str | None = N
             kilit.asama("not yazılıyor")
             istem, bilgi = _baglam(klasor, ayar)
             print(f"not yazılıyor: {motor} · {model} …", flush=True)
-            if motor == "claude-cli":
+            if not ayar.nota_kareler:
+                istem = "\n".join(s for s in istem.splitlines() if "🖼 kareler/" not in s)
+                govde = metin_iste(istem, motor, model, ayar)
+            elif motor == "claude-cli":
                 govde = claude_cli(istem, klasor, model, ayar)
             elif motor == "api":
                 govde = api(istem, klasor, model)

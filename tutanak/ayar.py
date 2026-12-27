@@ -15,12 +15,14 @@ else:  # pragma: no cover
 
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EV = os.path.join(os.path.expanduser("~"), ".tutanak")
+# Depodan çalışıyorsa veriler depo klasöründe; `pip install` ile kuruluysa site-packages'a kayıt yazılmaz.
+VERI = KOK if os.path.exists(os.path.join(KOK, "pyproject.toml")) else EV
 
 
 @dataclass
 class Ayar:
-    kayitlar: str = os.path.join(KOK, "kayitlar")
-    modeller: str = os.path.join(KOK, "modeller")
+    kayitlar: str = os.path.join(VERI, "kayitlar")
+    modeller: str = os.path.join(VERI, "modeller")
     # faster-whisper model adı ("large-v3-turbo", "small"), HF repo kimliği ya da klasör yolu
     whisper_model: str = "large-v3-turbo"
     yedek_model: str = "small"
@@ -35,6 +37,7 @@ class Ayar:
     kume_birlestir: float = 0.75  # aynı kişiye bölünmüş kümeleri birleştirme eşiği (1 = kapalı)
     obsidian_klasor: str = ""  # doluysa not buraya da kopyalanır
     not_motoru: str = "claude-cli"  # "claude-cli" | "api" | "yok"
+    nota_kareler: bool = True  # False: ekran kareleri nota (Claude'a) gönderilmez, yalnız döküm
     claude_model: str = "claude-opus-5-6"
     claude_yolu: str = ""  # boşsa otomatik bulunur
     toplanti_uygulamalari: list = field(default_factory=lambda: [
@@ -104,6 +107,7 @@ ORNEK = """# Tutanak ayarları — bütün anahtarlar isteğe bağlı.
 # ekran_araligi = 4.0
 # obsidian_klasor = "C:/Kasa/Toplantılar"
 # not_motoru = "claude-cli"            # "claude-cli" | "api" | "yok"
+# nota_kareler = true                  # false: ekran kareleri Claude'a gönderilmez
 # claude_model = "claude-opus-5-6"
 # claude_yolu = ""                     # Claude Code CLI yolu; boşsa PATH ve bilinen yerler denenir
 """
@@ -113,6 +117,22 @@ def oku_json(yol: str):
     import json
     with open(yol, encoding="utf-8") as f:
         return json.load(f)
+
+
+def oku_jsonl(yol: str) -> list[dict]:
+    """Satır satır JSON; bilgisayar kapanırken yarım kalan satır atlanır, kaydın kalanı kurtulur."""
+    import json
+    sonuc = []
+    if os.path.exists(yol):
+        with open(yol, encoding="utf-8", errors="replace") as f:
+            for satir in f:
+                try:
+                    o = json.loads(satir)
+                except ValueError:
+                    continue
+                if isinstance(o, dict):
+                    sonuc.append(o)
+    return sonuc
 
 
 def yaz_json(yol: str, veri, **kw) -> None:

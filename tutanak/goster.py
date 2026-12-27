@@ -84,7 +84,8 @@ function ciz(){
   if(q&&!(o.metin||"").toLocaleLowerCase("tr").includes(q))continue;
   const d=document.createElement("div");d.className="s";d.dataset.t=o.t;
   let ic;
-  if(o.tur==="soz"){let m=kac(o.metin);if(q){m=m.replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),"gi"),x=>"<mark>"+x+"</mark>")}
+  if(o.tur==="soz"){let m=kac(o.metin);if(q){m="";let i=0,j;const kucuk=o.metin.toLocaleLowerCase("tr");if(kucuk.length===o.metin.length){
+     while((j=kucuk.indexOf(q,i))>=0){m+=kac(o.metin.slice(i,j))+"<mark>"+kac(o.metin.slice(j,j+q.length))+"</mark>";i=j+q.length}}m+=kac(o.metin.slice(i))}
    ic=`<span class="kim" style="color:${renk[o.kim]||"inherit"}">${kac(o.kim)}</span><span class="${o.guven<0.55?"supheli":""}">${m}</span>`;d.dataset.son=o.son}
   else if(o.tur==="kare")ic=`<div class="kare"><img loading="lazy" src="${o.dosya}" alt="ekran ${sure(o.t)}"></div>`;
   else ic=`<span class="isaret">⭐ ${kac(o.metin)}</span>`;

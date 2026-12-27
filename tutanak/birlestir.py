@@ -297,7 +297,13 @@ def yankiyi_ayikla(ben: list[Ifade], diger: list[Ifade], esik: float = 0.6,
     for b in ben:
         nb = normal(b.metin)
         yanki = False
-        if nb:
+        if nb and len(nb.split()) <= 2:
+            # "Tamam.", "Evet, olur.": karşı tarafın az önce aynı sözcüğü söylemesi yetmez; yankı aynı anda duyulur.
+            yanki = all(any(_benzer_kelime(w, normal(k.metin)) and k.bas - 0.4 <= b.son and k.son + 0.7 >= b.bas
+                            for d in diger if d.bas - 1 <= b.son and d.son + 1 >= b.bas
+                            for k in (d.kelimeler or [Kelime(d.bas, d.son, s) for s in d.metin.split()]))
+                        for w in nb.split())
+        elif nb:
             yakin = [d for d in diger if not (d.son < b.bas - pencere or d.bas > b.son + pencere)]
             for d in yakin:
                 nd = normal(d.metin)

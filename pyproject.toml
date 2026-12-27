@@ -28,7 +28,7 @@ dependencies = [
 
 [project.optional-dependencies]
 gpu = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12>=9,<10", "nvidia-cuda-nvrtc-cu12"]
-api = ["anthropic>=0.76"]
+api = ["anthropic>=0.120"]
 
 [project.scripts]
 tutanak = "tutanak.cli:main"
@@ -39,6 +39,7 @@ Kaynak = "https://github.com/guraygur0/kisisel-toplanti-asistani"
 
 [tool.setuptools]
 packages = ["tutanak"]
+package-data = { tutanak = ["SKILL.md"] }
 
 [tool.setuptools.dynamic]
 version = { attr = "tutanak.__version__" }

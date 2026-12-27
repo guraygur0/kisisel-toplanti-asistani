@@ -6,8 +6,9 @@ Görüntülü toplantıları (Meet, Zoom, Teams, Discord…) **kendi bilgisayar�
 Türkçe döküm, tıklanabilir oynatıcı, ses profilleriyle **adıyla tanınan konuşmacılar**, bütün toplantılarda
 arama ve Claude ile toplantı notu çıkaran bir araç. Komut adı: `tutanak`.
 
-Ses ve ekran bilgisayardan çıkmaz. Döküm, konuşmacı ayrımı ve tanıma tamamen yereldir; ağ yalnız
-(isteğe bağlı) not yazımında kullanılır.
+Ses bilgisayardan çıkmaz. Döküm, konuşmacı ayrımı ve tanıma tamamen yereldir. Claude ile not yazılırken
+döküm ve seçilen **ekran kareleri** Anthropic'e gider; kareleri göndermemek için `nota_kareler = false`,
+hiçbir şey göndermemek için `not_motoru = "yok"`.
 
 > Cengiz Onur İzci'nin [toplanti-asistani](https://github.com/Cengiz-onur-izci/toplanti-asistani) aracından
 > doğdu ve onun üzerine yeniden yazıldı. Fikir ve ilk tasarım onun; teşekkürler Cengiz.
@@ -52,7 +53,7 @@ Ses ve ekran bilgisayardan çıkmaz. Döküm, konuşmacı ayrımı ve tanıma ta
 | Kayıt sırasında | Süre, kare sayısı | Ses seviyeleri, "mikrofon 2 dk'dır sessiz" uyarısı, **duraklat/devam**, **⭐ işaret**, unutulan kayda süre sınırı |
 | Çıktı | `dokum.md` | `dokum.md/json/srt/vtt`, `izle.html`, konuşma süresi tablosu, `not.md`, `gorevler.json` |
 | Eski kayıtlar | — | Cengiz'in biçimindeki kayıtlar (`diger.wav`/`ben.wav`) da işlenir |
-| Test | — | 82 birim testi (CI: Windows + Ubuntu) + puanlayan değerlendirme düzeneği |
+| Test | — | 93 birim testi (CI: Windows + Ubuntu) + puanlayan değerlendirme düzeneği |
 
 ## Gereksinimler
 
@@ -125,7 +126,7 @@ kaydedici ─┬─ loopback  → parça WAV'lar ─┐
 ## Ölçülen kalite
 
 [`degerlendirme/`](degerlendirme/) bilinen konuşmacılı sentetik toplantılar üretip hattı kelime düzeyinde
-puanlar. RTX 3070 Laptop, 20 mantıksal çekirdek (doğruluk 1.3'te de aynı; süreler 1.1):
+puanlar. RTX 3070 Laptop, 20 mantıksal çekirdek (doğruluk 1.4'te de aynı; süreler 1.1):
 
 | Senaryo | Ses | İşleme | Konuşmacı doğruluğu | WER* | Küme | Yankı / uydurma |
 |---|---|---|---|---|---|---|
@@ -165,6 +166,8 @@ toplantı henüz ölçülmedi.
 - Not motoru `claude-cli` ya da `api` ise döküm ve seçili kareler Anthropic'e gider; `tutanak sor` da ilgili
   döküm parçalarını ve notları gönderir; tamamen yerel kalmak
   için `not_motoru = "yok"`.
+- Not yazan Claude yalnız o kaydın klasöründeki dosyaları okuyabilir; toplantıda geçen bir söz onu
+  bilgisayardaki başka dosyalara yönlendiremez.
 - `tutanak temizle` yalnız listeler; `--uygula` ile sesler Geri Dönüşüm Kutusu'na gider (geri alınabilir).
 
 ## Lisans ve modeller
@@ -187,8 +190,9 @@ The command is `tutanak` — Turkish for "minutes" (of a meeting). A local-first
 Windows machine and produces a **speaker-separated transcript**, a click-to-seek player, **speakers recognised
 by name** through voice profiles, search across every meeting, and meeting notes written by Claude.
 
-Audio and screen never leave your machine: transcription, diarization and recognition run locally; the network
-is used only for the optional note-writing step.
+Audio never leaves your machine: transcription, diarization and recognition run locally. When Claude writes the
+notes, the transcript and selected **screenshots** are sent to Anthropic; set `nota_kareler = false` to keep
+screenshots local, or `not_motoru = "yok"` to send nothing.
 
 > Grew out of — and was rewritten from — Cengiz Onur İzci's
 > [toplanti-asistani](https://github.com/Cengiz-onur-izci/toplanti-asistani). The idea and first design are his.

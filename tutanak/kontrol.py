@@ -142,6 +142,13 @@ def aktif(ayar: Ayar) -> dict | None:
     return a
 
 
+def _unut(ayar: Ayar) -> None:
+    try:
+        os.remove(aktif_yolu(ayar))
+    except FileNotFoundError:
+        pass
+
+
 def slug(ad: str) -> str:
     t = unicodedata.normalize("NFKD", ad.strip().lower())
     t = "".join(c for c in t if not unicodedata.combining(c)).replace("ı", "i")
@@ -177,16 +184,18 @@ def baslat(ayar: Ayar, ad: str, kisiler: list[str], kisi: int | None) -> str:
     ortam = dict(os.environ, PYTHONPATH=kok + os.pathsep + os.environ.get("PYTHONPATH", ""))
     p = subprocess.Popen([py, "-m", "tutanak.kaydedici", klasor], creationflags=bayrak, cwd=kok, env=ortam,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # Hemen kaydet: bu pencere açılışı beklerken kapanırsa kayıt sahipsiz ve görünmez sürmesin.
+    yaz_json(aktif_yolu(ayar), {"klasor": klasor, "pid": p.pid}, ensure_ascii=False)
     for _ in range(40):
         if os.path.exists(os.path.join(klasor, "durum.json")):
             break
         if os.path.exists(os.path.join(klasor, "BITTI")):
+            _unut(ayar)
             raise SystemExit("Kaydedici başlarken öldü:\n" + _log(klasor))
         time.sleep(0.5)
     else:
         open(os.path.join(klasor, "DUR"), "w").close()  # geç açılırsa sahipsiz kayıt sürmesin
         raise SystemExit("Kaydedici 20 sn'de başlamadı; kayit.log: " + klasor)
-    yaz_json(aktif_yolu(ayar), {"klasor": klasor, "pid": p.pid}, ensure_ascii=False)
     print("Kayıt başladı:", klasor)
     print(_log(klasor).strip())
     acik = oku_json(os.path.join(klasor, "durum.json"))["kanallar"]
@@ -214,6 +223,9 @@ def durum(ayar: Ayar) -> None:
         print("Süren kayıt yok.")
         return
     k = a["klasor"]
+    if not os.path.exists(os.path.join(k, "durum.json")):
+        print(f"Kayıt başlatılıyor: {os.path.basename(k)}")
+        return
     d = oku_json(os.path.join(k, "durum.json"))
     bayat = time.time() - os.path.getmtime(os.path.join(k, "durum.json"))
     print(f"Kayıt sürüyor: {os.path.basename(k)}" + (f"  ⚠ kaydedici {bayat:.0f} sn'dir durum yazmıyor" if bayat > 10 else ""))
@@ -242,10 +254,7 @@ def durdur(ayar: Ayar) -> str:
         time.sleep(0.5)
     else:
         raise SystemExit("Kaydedici 40 sn içinde durmadı; kayit.log: " + k)
-    try:
-        os.remove(aktif_yolu(ayar))
-    except FileNotFoundError:
-        pass
+    _unut(ayar)
     print("Kayıt bitti:", k)
     print("\n".join(_log(k).strip().splitlines()[-4:]))
     return k
@@ -272,6 +281,8 @@ def isaret(ayar: Ayar, metin: str) -> None:
     k = a["klasor"]
     # Kaydedicinin kendi süresi + o yazımdan bu yana geçen: saat değişse de işaret doğru ana düşer.
     dj = os.path.join(k, "durum.json")
+    if not os.path.exists(dj):
+        raise SystemExit("Kayıt henüz başlıyor; birkaç saniye sonra yeniden dene.")
     t = oku_json(dj)["t"] + min(5.0, max(0.0, time.time() - os.path.getmtime(dj)))
     with open(os.path.join(k, "isaretler.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps({"t": round(t, 1), "metin": metin or "önemli"}, ensure_ascii=False) + "\n")
@@ -301,7 +312,8 @@ def sec(ayar: Ayar, klasor: str | None) -> str:
         return os.path.abspath(klasor)
     hepsi = kayitlar(ayar)
     if klasor:
-        hepsi = [k for k in hepsi if klasor.lower() in os.path.basename(k).lower()]
+        hepsi = [k for k in hepsi if klasor.lower() in os.path.basename(k).lower()
+                 or slug(klasor) in os.path.basename(k)]  # "HSD haftalık" → hsd-haftalik
     if not hepsi:
         raise SystemExit("Kayıt bulunamadı" + (f": {klasor}" if klasor else f" ({ayar.kayitlar})"))
     return hepsi[0]

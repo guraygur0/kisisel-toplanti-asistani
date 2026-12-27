@@ -1,5 +1,34 @@
 # Değişiklik günlüğü
 
+## 1.4.0 — 2026-12-27
+
+Baştan sona denetim.
+
+Kayıt:
+
+- **Kulaklık takıp çıkarma gerçekte çalışmıyordu:** PortAudio aygıt listesini kayıt sürdükçe donduruyor. Varsayılan
+  aygıt artık doğrudan Windows'tan okunuyor, değişince akışlar yeniden kuruluyor (~1 sn boşluk)
+- Görüşmeler için ayrı bir çıkış seçiliyse uyarı (toplantının sesi kaydedilmeyebilir)
+- Kayıt başlarken pencere kapanırsa kayıt görünmez biçimde sürmüyor
+
+Güvenlik ve gizlilik:
+
+- Not yazan Claude bilgisayardaki her dosyayı okuyabiliyordu; artık yalnız kaydın klasörünü
+- README ekranın bilgisayardan çıkmadığını söylüyordu; not yazımında kareler gönderilir. Yeni ayar: `nota_kareler`
+- İndirilen ses modelinin SHA-256 özeti denetleniyor
+
+Döküm:
+
+- Karşı taraf az önce aynı sözcüğü söylediyse senin kısa yanıtın ("Tamam.", "Evet, olur.") yankı sanılıp siliniyordu
+- Ekran kartının belleği yetmezse işlemciyle sürüyor
+- Yarım kalmış satır ya da tek bozuk ses parçası bütün kaydın işlenmesini engellemiyor; okunamayan ses silinmiyor
+
+Öteki:
+
+- Nöbetçi, bilgisayar kapanırken açık kalmış uygulamayı "toplantıda" sanmıyor
+- Kayıt konusuyla bulunuyor (`tutanak not "HSD haftalık"`); K ile başlayan adlar "tanınmayan" sayılmıyor
+- Depo dışına kurulumda (`pip install .`) skill ve kayıt klasörü düzeldi; API ile not için `anthropic>=0.120`
+
 ## 1.3.0 — 2026-12-25
 
 Repo adı: Kişisel Toplantı Asistanı (`kisisel-toplanti-asistani`). Komut hâlâ `tutanak`.

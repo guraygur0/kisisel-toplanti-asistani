@@ -280,6 +280,136 @@ class IpucuYankisi(unittest.TestCase):
         self.assertFalse(f("Mert, Cengiz, Mert, Güray geldi.", 0.5, t))
 
 
+class KisaYanit(unittest.TestCase):
+    def test_kisa_yanit_yanki_sanilmaz_ama_yanki_atilir(self):
+        from tutanak.birlestir import yankiyi_ayikla
+        d = [Ifade(6, 10, "K0", "Sunum sende, tamam mı?"), Ifade(26, 28.5, "K0", "Olur mu, evet mi hayır mı?")]
+        self.assertEqual(yankiyi_ayikla([Ifade(12, 12.5, "Ben", "Tamam."), Ifade(30, 31, "Ben", "Evet, olur.")], d)[1], 0)
+        self.assertEqual(yankiyi_ayikla([Ifade(9.6, 10.1, "Ben", "Tamam.")], d)[1], 1)
+
+
+class Dayaniklilik(Ortam):
+    def test_yarim_satir_ve_bozuk_parca(self):
+        import wave
+        from tutanak import ses
+        if not ses.ffmpeg_var():
+            self.skipTest("ffmpeg yok")
+        k = self.kayit("x", "x", 1)
+        os.makedirs(os.path.join(k, "ses"))
+        with wave.open(os.path.join(k, "ses", "iyi.wav"), "wb") as w:
+            w.setparams((1, 2, 16000, 0, "NONE", ""))
+            w.writeframes(b"\x10\x20" * 16000)
+        with open(os.path.join(k, "ses", "kotu.wav"), "wb") as f:
+            f.write(b"\0" * 500)
+        with open(os.path.join(k, "parcalar.jsonl"), "w", encoding="utf-8") as f:
+            f.write('{"kanal":"ben","dosya":"ses/iyi.wav","bas":0}\n{"kanal":"ben","dosya":"ses/kotu.wav","bas":1}\n{"ka')
+        liste = ses.parcalar(k)["ben"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            x = ses.zaman_cizgisi(k, "ben", liste)
+        self.assertEqual(len(x), 16000)
+        ses.arsivle(k, "ben", x, liste, True)
+        self.assertEqual(os.listdir(os.path.join(k, "ses")), ["kotu.wav"])  # okunamayan ses silinmez
+
+    def test_ekran_karti_yetmezse_islemciyle_surer(self):
+        import numpy as np
+        from tutanak import motor, ses
+        from tutanak.birlestir import Kelime
+        k = self.kayit("x", "x", 1)
+        cihazlar = []
+
+        def dok(m, *a):
+            if m == "auto":
+                raise RuntimeError("CUDA failed with error out of memory")
+            return [Kelime(0.1, 0.5, " Merhaba."), Kelime(0.5, 0.9, " Nasılsınız?")]
+        with mock.patch.object(ses, "ffmpeg_var", lambda: True), mock.patch.object(ses, "arsivle"), \
+                mock.patch.object(ses, "karisim"), mock.patch.object(ses, "parcalar", lambda k: {"ben": [1], "diger": []}), \
+                mock.patch.object(ses, "zaman_cizgisi", lambda k, c, l: np.full(16000, .1, "f4") if l else None), \
+                mock.patch.object(motor, "whisper_yukle", lambda a, b, c: cihazlar.append(c) or c), \
+                mock.patch.object(motor, "dok", dok), \
+                mock.patch.object(motor, "bosluklari_doldur", lambda m, s, b, kel, *a: (kel, 0)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            isle.isle(k, self.ayar)
+        self.assertEqual(cihazlar, ["auto", "cpu"])
+        self.assertEqual(json_oku(k)[1][0].metin, "Merhaba. Nasılsınız?")
+
+    def test_kayit_konusuyla_bulunur(self):
+        k = self.kayit("2026-12-01-1000-hsd-haftalik", "HSD haftalık", 1)
+        self.assertEqual(kontrol.sec(self.ayar, "HSD haftalık"), k)
+
+    def test_baslarken_kapanan_pencere_kaydi_sahipsiz_birakmaz(self):
+        with mock.patch.object(kontrol.subprocess, "Popen", lambda *a, **k: mock.Mock(pid=os.getpid())), \
+                mock.patch.object(kontrol.time, "sleep", side_effect=KeyboardInterrupt), \
+                mock.patch.object(kontrol, "ayni_surec", lambda *a: True), contextlib.redirect_stdout(io.StringIO()) as c:
+            with self.assertRaises(KeyboardInterrupt):
+                kontrol.baslat(self.ayar, "x", [], None)
+            self.assertIsNotNone(kontrol.aktif(self.ayar))
+            kontrol.durum(self.ayar)
+        self.assertIn("başlatılıyor", c.getvalue())
+
+
+class Gizlilik(Ortam):
+    def cagri(self, **ek):
+        k = self.kayit("x" + str(len(ek)), "x", 1, [("K0", "K0", "Selam.")])
+        with open(os.path.join(k, "dokum.md"), "a", encoding="utf-8") as f:
+            f.write("- `00:01` 🖼 kareler/kare-00001.jpg\n")
+        for a, v in ek.items():
+            setattr(self.ayar, a, v)
+        with mock.patch.object(notyaz, "claude_bul", lambda a: "claude"), contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(notyaz.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="## Özet", stderr="")) as r:
+            notyaz.yaz(k, self.ayar)
+        return r.call_args[0][0], r.call_args[1]
+
+    def test_not_yalniz_kayit_klasorunu_okur(self):
+        arg, kw = self.cagri()
+        self.assertNotIn("--allowedTools", arg)
+        self.assertEqual(kw["cwd"], os.path.join(self.ayar.kayitlar, "x0"))
+
+    def test_kareler_kapatilabilir(self):
+        arg, kw = self.cagri(nota_kareler=False)
+        self.assertEqual(arg[arg.index("--tools") + 1], "")
+        self.assertNotIn("kare-00001", kw["input"])
+
+
+class Indirme(Ortam):
+    def test_bozuk_model_yerine_konmaz(self):
+        from tutanak import modeller
+        hedef = os.path.join(self.d, "m.onnx")
+        r = mock.MagicMock()
+        r.__enter__.return_value = mock.Mock(headers={}, read=mock.Mock(side_effect=[b"sahte", b""]))
+        with mock.patch.object(modeller.urllib.request, "urlopen", return_value=r), \
+                contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            modeller.indir(modeller.GOMMELER["wespeaker"], hedef)
+        self.assertEqual([f for f in os.listdir(self.d) if "onnx" in f], [])
+
+
+@unittest.skipUnless(os.name == "nt", "Windows")
+class NobetBayat(unittest.TestCase):
+    def test_kapanistan_kalan_kullanim_sayilmaz(self):
+        import winreg
+        from tutanak import nobet
+        an = {"yeni.exe": time.time(), "zoom.exe": 1_000_000_000}
+        adlar = list(an)
+
+        def enum(k, i):
+            if k.yol != nobet.ANAHTAR or i >= 2:
+                raise OSError
+            return adlar[i]
+
+        class Anahtar:
+            def __init__(self, ust, yol):
+                self.yol = yol
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                pass
+        with mock.patch.object(winreg, "OpenKey", Anahtar), mock.patch.object(winreg, "EnumKey", enum), \
+                mock.patch.object(winreg, "QueryValueEx", lambda k, ad: (
+                    0 if ad.endswith("Stop") else int((an[k.yol] + 11644473600) * 1e7), 0)):
+            self.assertEqual(nobet.mikrofonu_kullananlar(), ["yeni.exe"])
+
+
 class AtomikYazim(Ortam):
     def test_okuyan_varken_yeniden_dener(self):
         yol, gercek, n = os.path.join(self.d, "a.json"), os.replace, []

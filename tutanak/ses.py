@@ -4,7 +4,6 @@ Cengiz'in araç biçimindeki eski kayıtları da (kök klasörde diger.wav / ben
 """
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
@@ -13,6 +12,7 @@ import wave
 import numpy as np
 
 from . import wavfix
+from .ayar import log, oku_jsonl
 
 SR = 16000
 FFMPEG = os.environ.get("TUTANAK_FFMPEG", "ffmpeg")
@@ -39,11 +39,9 @@ def parcalar(klasor: str) -> dict[str, list[dict]]:
     sonuc: dict[str, list[dict]] = {"diger": [], "ben": []}
     pj = os.path.join(klasor, "parcalar.jsonl")
     if os.path.exists(pj):
-        for satir in open(pj, encoding="utf-8"):
-            if satir.strip():
-                p = json.loads(satir)
-                if os.path.exists(os.path.join(klasor, p["dosya"])):
-                    sonuc[p["kanal"]].append(p)
+        for p in oku_jsonl(pj):
+            if p.get("kanal") in sonuc and os.path.exists(os.path.join(klasor, p.get("dosya") or "?")):
+                sonuc[p["kanal"]].append(p)
     for kanal in sonuc:
         if sonuc[kanal]:
             continue
@@ -82,8 +80,15 @@ def zaman_cizgisi(klasor: str, kanal: str, liste: list[dict]) -> np.ndarray | No
         return None
     dizi = []
     for p in liste:
-        x = oku_16k(os.path.join(klasor, p["dosya"]))
+        try:
+            x = oku_16k(os.path.join(klasor, p["dosya"]))
+        except RuntimeError as e:  # tek bozuk parça bütün toplantıyı yakmasın; dosyası da silinmez
+            p["bozuk"] = True
+            log(f"⚠ okunamayan ses parçası atlandı (dosya duruyor): {p['dosya']}: {str(e)[-120:]}")
+            continue
         dizi.append((int(round(float(p["bas"]) * SR)), x))
+    if not dizi:
+        return None
     boy = max(b + len(x) for b, x in dizi)
     tam = np.zeros(boy, dtype=np.float32)
     for b, x in dizi:
@@ -98,7 +103,7 @@ def arsivle(klasor: str, kanal: str, ses: np.ndarray, liste: list[dict], ham_sil
         # Geçici ada yaz, bitince taşı: yarıda kesilen arşiv tamamlanmış sanılıp ham ses silinmesin.
         gecici = os.path.join(klasor, f"{kanal}-16k.yarim.flac")
         p = subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "1",
-                            "-i", "-", "-c:a", "flac", gecici], input=ses.tobytes(),
+                            "-i", "-", "-c:a", "flac", gecici], input=memoryview(ses).cast("B"),
                            capture_output=True, creationflags=_PENCERESIZ)
         if p.returncode != 0:
             raise RuntimeError("FLAC yazılamadı: " + p.stderr.decode("utf-8", "replace")[-400:])
@@ -108,7 +113,7 @@ def arsivle(klasor: str, kanal: str, ses: np.ndarray, liste: list[dict], ham_sil
         if abs(len(geri) - len(ses)) <= SR // 10:  # FLAC tam: ham parçalar gidebilir
             for p in liste:
                 yol = os.path.join(klasor, p["dosya"])
-                if yol.lower().endswith(".wav") and os.path.exists(yol):
+                if yol.lower().endswith(".wav") and not p.get("bozuk") and os.path.exists(yol):
                     os.remove(yol)
             try:
                 os.rmdir(os.path.join(klasor, "ses"))  # yalnız boşsa

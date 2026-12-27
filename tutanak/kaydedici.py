@@ -29,6 +29,7 @@ import wave
 
 import numpy as np
 
+from . import cihaz
 from .ayar import yukle, oku_json, yaz_json
 from .gorsel import DegisimAlgilayici
 
@@ -50,6 +51,9 @@ class Kayit:
         self.izler: dict[str, Iz] = {}
         self.siralar = {k: 0 for k in KANALLAR}  # kullanılmış parça numarası bir daha verilmez
         self.son_hata: dict[str, str] = {}
+        self.kimlik: dict[str, str | None] = {}  # akışlar açıldığındaki varsayılan aygıtlar
+        self.son_kurulum = 0.0
+        self.iletisim: str | None = None
 
     # ---- yardımcılar ----
     def yaz(self, m: str) -> None:
@@ -79,10 +83,10 @@ class Kayit:
         ornek = pa.PyAudio()
         iz = None
         try:
-            cihaz = self._cihaz_bul(pa, ornek, kanal)
+            aygit = self._cihaz_bul(pa, ornek, kanal)
             sira = self.siralar[kanal]
             self.siralar[kanal] += 1
-            iz = Iz(self, kanal, cihaz, sira, ornek)
+            iz = Iz(self, kanal, aygit, sira, ornek)
             iz.ac()
         except Exception as e:
             # Eski iz (varsa) sürüyor; cihaz izleyici 3 sn'de bir yeniden dener. Aynı hata bir kez yazılır.
@@ -100,35 +104,41 @@ class Kayit:
         self.izler[kanal] = iz
         if eski:
             eski.kapat(iz.bas)
-        self.yaz(f"{kanal}: {cihaz['name']} · {iz.oran} Hz · {iz.kanal_sayisi} kanal · parça {sira:03d}")
+        self.yaz(f"{kanal}: {aygit['name']} · {iz.oran} Hz · {iz.kanal_sayisi} kanal · parça {sira:03d}")
+
+    def kimlikler(self) -> dict:
+        """Windows'un şu anki varsayılan aygıtları; sorulamayan kanal son bilinen değerinde kalır."""
+        return {k: (cihaz.varsayilan(k) or (self.kimlik.get(k), ""))[0] for k in KANALLAR}
+
+    def yeniden_kur(self) -> None:
+        """Bütün akışları kapatıp açar. PortAudio aygıt listesini ancak hiçbir akış açık değilken yeniler;
+        tek kanalı açıp kapatmak yeni takılan kulaklığı göstermez. Bedeli iki kanalda ~1 sn."""
+        self.kimlik = self.kimlikler()
+        self.son_kurulum = self.sn()
+        for iz in self.izler.values():
+            iz.kapat()
+        self.izler.clear()
+        for kanal in KANALLAR:
+            self.ses_ac(kanal)
 
     def cihaz_izleyici(self) -> None:
-        """Varsayılan cihaz değişince yeni cihaza geç; parça süresi dolunca yeni dosyaya geç."""
-        import pyaudiowpatch as pa
+        """Varsayılan aygıt değişince ya da akış kopunca yeniden kur; parça süresi dolunca yeni dosyaya geç."""
         while not self.dur.wait(3.0):
             try:
-                ornek = pa.PyAudio()
-                try:
+                yeni = self.kimlikler()
+                degisen = [k for k in KANALLAR if yeni[k] != self.kimlik.get(k)]
+                kopan = [k for k, iz in self.izler.items() if iz.olu()]
+                if degisen:
+                    self.yaz("varsayılan ses aygıtı değişti (" + ", ".join(degisen) + "), geçiliyor")
+                    self.yeniden_kur()
+                elif kopan and self.sn() - self.son_kurulum >= 15:  # bozuk aygıt sağlam kanalı bölüp durmasın
+                    self.yaz(", ".join(kopan) + ": akış durdu, yeniden açılıyor")
+                    self.yeniden_kur()
+                else:
                     for kanal in KANALLAR:
-                        try:
-                            ad = self._cihaz_bul(pa, ornek, kanal)["name"]
-                        except Exception:
-                            continue
                         iz = self.izler.get(kanal)
-                        if iz is None:
+                        if iz is None or (kanal not in kopan and iz.sure() >= self.ayar.parca_dakika * 60):
                             self.ses_ac(kanal)
-                        elif iz.cihaz["name"] != ad:
-                            if kanal not in self.son_hata:
-                                self.yaz(f"{kanal}: varsayılan cihaz değişti → {ad}")
-                            self.ses_ac(kanal)
-                        elif iz.sure() >= self.ayar.parca_dakika * 60:
-                            self.ses_ac(kanal)
-                        elif iz.olu():
-                            if kanal not in self.son_hata:
-                                self.yaz(f"{kanal}: akış durdu, yeniden açılıyor")
-                            self.ses_ac(kanal)
-                finally:
-                    ornek.terminate()
             except Exception as e:
                 self.yaz(f"cihaz izleyici hatası: {e}")
 
@@ -158,6 +168,7 @@ class Kayit:
     # ---- durum ----
     def durum_yaz(self) -> None:
         d = {"t": round(self.sn(), 1), "kare": self.kare_sayisi, "duraklatildi": self.duraklatildi(),
+             "iletisim": self.iletisim,
              "kanallar": {k: iz.durum() for k, iz in list(self.izler.items())}}
         yaz_json(os.path.join(self.klasor, "durum.json"), d, ensure_ascii=False)
 
@@ -167,12 +178,16 @@ class Kayit:
         bilgi = oku_json(bilgi_yolu) if os.path.exists(bilgi_yolu) else {}
         bilgi.update({"baslangic": self.t0, "pid": os.getpid(), "surum": 2,
                       "ekran_araligi": self.ayar.ekran_araligi})
-        for kanal in KANALLAR:
-            self.ses_ac(kanal)
+        self.yeniden_kur()
+        self.iletisim = cihaz.ayri_iletisim_cikisi()
+        if self.iletisim:
+            self.yaz(f"⚠ Windows'ta görüşmeler için ayrı bir çıkış seçili: {self.iletisim}. Toplantının sesi oradan "
+                     "geliyorsa kaydedilmez; toplantı uygulamasında hoparlörü yukarıdaki aygıta getir.")
         yaz_json(bilgi_yolu, bilgi, ensure_ascii=False)
         uyku_engelle(True)
         threading.Thread(target=self.ekran_dongusu, daemon=True).start()
-        threading.Thread(target=self.cihaz_izleyici, daemon=True).start()
+        izleyici = threading.Thread(target=self.cihaz_izleyici, daemon=True)
+        izleyici.start()
         self.yaz("kayıt başladı")
 
         dur_dosyasi = os.path.join(self.klasor, "DUR")
@@ -197,6 +212,7 @@ class Kayit:
         if duraklama_bas is not None:
             self.jsonl("duraklamalar.jsonl", {"bas": duraklama_bas, "son": self.sn()})
         self.dur.set()
+        izleyici.join(10)  # tam o sırada yeni akış açıyorsa açık kalmasın
         for iz in list(self.izler.values()):
             iz.kapat()
         uyku_engelle(False)
